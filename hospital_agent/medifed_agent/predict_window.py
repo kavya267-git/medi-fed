@@ -5,6 +5,7 @@ The patient's values, the prediction and its explanation stay on this machine; n
 
 from __future__ import annotations
 
+import tempfile
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -13,7 +14,14 @@ from typing import Callable, Dict, Optional
 from ml.common.tabular import tabular_schema
 from ml.prediction.local import DISCLAIMER, format_value
 
-LABELS = {"ehr": "EHR adverse outcome", "diabetes": "Diabetes", "ecg": "ECG heartbeat class"}
+LABELS = {
+    "ehr": "EHR adverse outcome",
+    "diabetes": "Diabetes",
+    "ecg": "ECG heartbeat class",
+    "xray": "Chest X-ray finding",
+}
+#: Side, in pixels, of the X-ray and heat-map pictures shown in the window.
+XRAY_DISPLAY = 256
 RISK = "#a3261b"
 CALM = "#2a7a57"
 
@@ -58,6 +66,11 @@ class PredictWindow:
         ecg_info = session.ecg_model_info()
         if ecg_info:
             self.models["ecg"] = ecg_info
+        xray_info = session.xray_model_info()
+        if xray_info:
+            self.models["xray"] = xray_info
+        self.xray_pictures = []  # keeps the Tk images alive while they are shown
+        self._xray_tmp = None
         self.ecg_beats = None
         self.ecg_results = None
         self.choice = tk.StringVar()
@@ -76,19 +89,25 @@ class PredictWindow:
         self.predict_button = ttk.Button(buttons, text="Predict", command=self.predict)
         self.predict_button.pack(side="left")
         ttk.Button(buttons, text="Clear", command=self.clear).pack(side="left", padx=8)
-        ttk.Button(buttons, text="Score a CSV file…", command=self.score_file).pack(side="left")
+        self.score_button = ttk.Button(buttons, text="Score a CSV file…", command=self.score_file)
+        self.score_button.pack(side="left")
 
         self.headline = tk.Label(outer, text="", font=("Segoe UI", 14, "bold"), anchor="w", justify="left", wraplength=700)
         self.headline.pack(fill="x")
-        self.details = tk.Text(outer, height=12, wrap="word", font=("Segoe UI", 10), state="disabled", relief="flat")
-        self.details.pack(fill="both", expand=True, pady=(6, 0))
+        result_box = ttk.Frame(outer)
+        result_box.pack(fill="both", expand=True, pady=(6, 0))
+        self.details = tk.Text(result_box, height=12, wrap="word", font=("Segoe UI", 10), state="disabled", relief="flat")
+        scrollbar = ttk.Scrollbar(result_box, orient="vertical", command=self.details.yview)
+        self.details.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.details.pack(side="left", fill="both", expand=True)
 
         if self.titles:
             self.combo.current(0)
             self._build_form()
         else:
             self.model_note.configure(
-                text="No global model for EHR, diabetes or ECG on this computer yet. Connect, take part in a round, and "
+                text="No global model for EHR, diabetes, ECG or X-ray on this computer yet. Connect, take part in a round, and "
                 "the agent keeps the model the round produces."
             )
             self.predict_button.configure(state="disabled")
@@ -114,6 +133,10 @@ class PredictWindow:
         if info.get("downloaded_at"):
             notes.append(f"saved {info['downloaded_at']}")
         self.model_note.configure(text=" · ".join(notes))
+        self.score_button.configure(text="Score a CSV file…")
+        if modality == "xray":
+            self._build_xray_form()
+            return
         if modality == "ecg":
             self._build_ecg_form()
             return
@@ -263,9 +286,152 @@ class PredictWindow:
                           text=f"key region {e['start_ms']}–{e['end_ms']} ms · RR pre {rr['pre_rr']:.2f}, "
                                f"post {rr['post_rr']:.2f} · rhythm effect {e['rhythm_drop']:+.2f}")
 
+    # ------------------------------------------------------------ X-ray
+    def _build_xray_form(self) -> None:
+        self.predict_button.configure(text="Open X-ray image…", state="normal")
+        self.score_button.configure(text="Score a folder of X-rays…")
+        ttk.Label(
+            self.form,
+            text="Choose a frontal chest X-ray (PNG, JPEG, BMP or TIFF; DICOM if pydicom is installed). It is turned "
+            "into greyscale and resized to the size of your own X-ray training images, and the global model says "
+            "whether a finding is likely. The heat map shows the regions that drove that answer (Grad-CAM, or "
+            "occlusion sensitivity when the model does not run on PyTorch). The image and the result stay on this "
+            "computer.",
+            style="Muted.TLabel",
+            wraplength=680,
+        ).pack(anchor="w")
+        pictures = ttk.Frame(self.form)
+        pictures.pack(fill="x", pady=(8, 0))
+        self.xray_labels = []
+        for column, caption in enumerate(("X-ray", "Heat map: regions that drove the prediction")):
+            cell = ttk.Frame(pictures)
+            cell.grid(row=0, column=column, padx=(0 if column == 0 else 16, 0), sticky="n")
+            picture = tk.Label(cell, width=XRAY_DISPLAY // 8, height=XRAY_DISPLAY // 16, bg="#e8edf3")
+            picture.pack()
+            ttk.Label(cell, text=caption, style="Muted.TLabel", wraplength=XRAY_DISPLAY).pack(anchor="w", pady=(2, 0))
+            self.xray_labels.append(picture)
+        self._show("", "", None)
+
+    def _xray_folder(self) -> Optional[Path]:
+        folder = self.data_dir()
+        return Path(folder) if folder else None
+
+    def _xray_tmpdir(self) -> Path:
+        if self._xray_tmp is None:
+            self._xray_tmp = Path(tempfile.mkdtemp(prefix="medifed-xray-"))
+        return self._xray_tmp
+
+    def open_xray(self) -> None:
+        chosen = filedialog.askopenfilename(
+            title="Choose a chest X-ray",
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.dcm"), ("All files", "*.*")],
+        )
+        if not chosen:
+            return
+        source = Path(chosen)
+        folder = self._xray_folder()
+        tmp = self._xray_tmpdir()
+        self.predict_button.configure(state="disabled")
+        self._show("Looking at the X-ray…", "", None)
+
+        def work():
+            from ml.prediction.xray import image_png, overlay_png, read_image
+
+            predictor = self.session.xray_predictor(folder)
+            image = read_image(source, predictor.size)
+            result = predictor.predict_one(image)
+            shown = image_png(image, tmp / "xray.png", XRAY_DISPLAY)
+            heat = overlay_png(image, result["explanation"]["heatmap"], tmp / "heatmap.png", XRAY_DISPLAY)
+            return result, shown, heat, predictor.size
+
+        def done(result, error):
+            self.predict_button.configure(state="normal")
+            if error:
+                self._show("Cannot read or classify the X-ray", str(error), RISK)
+                return
+            outcome, shown, heat, size = result
+            self.xray_result = outcome
+            self._show_pictures(shown, heat)
+            self._render_xray(outcome, source, size)
+            self.log(f"X-ray {source.name} classified on this computer ({outcome['explanation']['kind']}); "
+                     "nothing was sent")
+
+        self.run_in_background(work, done)
+
+    def _show_pictures(self, *pngs) -> None:
+        self.xray_pictures = [tk.PhotoImage(file=str(png)) for png in pngs]
+        for label, picture in zip(getattr(self, "xray_labels", []), self.xray_pictures):
+            label.configure(image=picture, width=XRAY_DISPLAY, height=XRAY_DISPLAY)
+
+    def _render_xray(self, result: dict, source: Path, size) -> None:
+        lines = [f"Image: {source.name}, read as {size[1]}x{size[0]} greyscale (the size of your X-ray training images)."]
+        lines.append("Probabilities:")
+        for name, p in result["probabilities"].items():
+            lines.append(f"   • {name}: {p:.0%}")
+        lines.append(f"\nHeat map: {result['explanation']['method']}.")
+        lines.append("Warm colours mark the regions that pushed the model towards its answer; they are not an outline "
+                     "of a lesion.")
+        model = result["model"]
+        lines.append(f"Model: {model.get('architecture')} v{model.get('version')} from {model.get('round_id')}.")
+        if model.get("trained_on_simulated_data"):
+            lines.append("This hospital's training data for this model was SIMULATED, so the result says nothing about "
+                         "real patients.")
+        lines.append(f"\n{result['disclaimer']}")
+        finding = result["probabilities"][result["class_names"][1]] >= 0.5
+        self._show(result["headline"], "\n".join(lines), RISK if finding else CALM)
+
+    def score_xray_folder(self) -> None:
+        chosen = filedialog.askdirectory(title="Choose a folder of chest X-rays")
+        if not chosen:
+            return
+        source = Path(chosen)
+        target = source.parent / f"{source.name}_xray_predictions.csv"
+        overlays = source.parent / f"{source.name}_xray_overlays"
+        folder = self._xray_folder()
+        self.score_button.configure(state="disabled")
+        self._show("Classifying the X-rays…", "", None)
+
+        def work():
+            predictor = self.session.xray_predictor(folder)
+            table, summary = predictor.score(source, overlay_dir=overlays)
+            table.to_csv(target, index=False)
+            return table, summary
+
+        def done(result, error):
+            self.score_button.configure(state="normal")
+            if error:
+                self._show("Cannot classify the folder", str(error), RISK)
+                return
+            from ml.prediction.xray import describe_summary
+
+            table, summary = result
+            lines = []
+            for _, r in table[table["problem"] == ""].head(12).iterrows():
+                lines.append(f"   • {r['file']}: {r['prediction']} ({float(r['confidence']):.0%})")
+            for _, r in table[table["problem"] != ""].head(5).iterrows():
+                lines.append(f"   • {r['file']}: not read. {r['problem']}")
+            lines.append(f"\nAll results written to:\n{target}\nHeat-map overlays in:\n{overlays}")
+            if summary["explained"] < summary["images"]:
+                lines.append(f"Heat maps were made for the first {summary['explained']} images only.")
+            for method in summary["methods"]:
+                lines.append(f"Heat map: {method}.")
+            model = summary["model"]
+            lines.append(f"Model: {model.get('architecture')} v{model.get('version')} from {model.get('round_id')}.")
+            if model.get("trained_on_simulated_data"):
+                lines.append("This hospital's training data for this model was SIMULATED.")
+            lines.append(f"\n{summary['disclaimer']}")
+            self._show(describe_summary(summary), "\n".join(lines), None)
+            self.log(f"classified {summary['images']} X-ray(s) from {source.name} on this computer; nothing was sent")
+
+        self.run_in_background(work, done)
+
     def clear(self) -> None:
         for variable in self.entries.values():
             variable.set("")
+        for label in getattr(self, "xray_labels", []):
+            if label.winfo_exists():
+                label.configure(image="", width=XRAY_DISPLAY // 8, height=XRAY_DISPLAY // 16)
+        self.xray_pictures = []
         self._show("", "", None)
 
     def _show(self, headline: str, body: str, colour: Optional[str]) -> None:
@@ -282,6 +448,9 @@ class PredictWindow:
             return
         if modality == "ecg":
             self.open_ecg()
+            return
+        if modality == "xray":
+            self.open_xray()
             return
         values = {name: variable.get().strip() or None for name, variable in self.entries.items()}
         folder = self.data_dir()
@@ -337,6 +506,9 @@ class PredictWindow:
             return
         if modality == "ecg":
             self.open_ecg()
+            return
+        if modality == "xray":
+            self.score_xray_folder()
             return
         chosen = filedialog.askopenfilename(
             title="Choose a CSV of new patients", filetypes=[("CSV files", "*.csv"), ("All files", "*.*")]

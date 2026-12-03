@@ -23,7 +23,7 @@ Hospital D ── local training ──┘    (weights, sample counts, summary m
 | --- | --- |
 | Federated learning | Round lifecycle (created → waiting → training → receiving updates → aggregating → evaluating → completed / failed), update validation, FedAvg weighted by sample count, federated evaluation, model versioning |
 | Modalities | EHR → TabNet, ECG → CNN-BiLSTM with RR-interval inputs (CNN-BiLSTM+RR), X-ray → EfficientNet-B3, diabetes (real PIMA records) → small neural network. Separate registries and aggregation; incompatible architectures are never averaged |
-| Prediction | The hospital agent's **Predict** window uses the global model the hospital kept on a new patient (EHR, diabetes) or a file of heartbeats (ECG), with the reasons - on the hospital's computer, nothing sent ([docs/prediction.md](docs/prediction.md)) |
+| Prediction | The hospital agent's **Predict** window uses the global model the hospital kept on a new patient (EHR, diabetes), a file of heartbeats (ECG) or chest X-rays with a Grad-CAM heat map (X-ray), with the reasons - on the hospital's computer, nothing sent ([docs/prediction.md](docs/prediction.md)) |
 | Security | HTTPS required beyond the local network; optional **secure aggregation** (pairwise masks: the server sees only the sum of updates); optional differential privacy; revocable hashed tokens; hash-chained audit log ([docs/security.md](docs/security.md)) |
 | Hospitals | Four nodes, each with its own data directory. Run in-process for a demo or as separate processes over HTTP |
 | Surveillance | Regional weekly counts from hospital-reported totals with small-count suppression, choropleth map, hotspot *candidates* (z-score), never "outbreaks" |

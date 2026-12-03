@@ -17,6 +17,8 @@ hidden = (
     + collect_submodules("sklearn.impute")
     + collect_submodules("sklearn.neighbors")
     + ["keyring.backends.Windows", "keyring.backends.fail"]
+    # X-ray prediction reads images with Pillow; its format plugins are loaded on demand, so name them.
+    + ["PIL.Image", "PIL.PngImagePlugin", "PIL.JpegImagePlugin", "PIL.BmpImagePlugin", "PIL.TiffImagePlugin"]
 )
 excluded = [
     "app", "backend", "fastapi", "starlette", "uvicorn", "sqlalchemy", "psycopg", "psycopg2", "jwt", "prophet",

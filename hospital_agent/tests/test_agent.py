@@ -178,6 +178,49 @@ def test_label_heartbeats_with_the_saved_global_ecg_model(agent_home, tmp_path, 
     assert np.isfinite(table["confidence"]).all()
 
 
+def test_classify_chest_xrays_with_the_saved_global_xray_model(agent_home, tmp_path, monkeypatch):
+    """The agent classifies X-ray images with the X-ray model it kept from a round, with a heat map, on this computer."""
+    import numpy as np
+    from PIL import Image
+
+    from ml.common.types import TrainConfig
+    from ml.common.weights import weights_to_bytes
+    from ml.prediction.xray import read_image
+    from ml.registry import get_adapter
+    from ml.simulation.hospitals import SIMULATED_HOSPITALS, generate_hospital_data
+    from ml.training.local_trainer import train_on_local_data
+    from ml.training.model_store import save_global_model
+
+    monkeypatch.setenv("ML_BACKEND", "numpy-reference")
+    generate_hospital_data(tmp_path / "data", SIMULATED_HOSPITALS[0], seed=4, modalities=["xray"])
+    folder = tmp_path / "data" / SIMULATED_HOSPITALS[0].hospital_id
+    session = AgentSession(log=lambda line: None)
+    assert session.xray_model_info() is None
+    with pytest.raises(AgentError, match="No global X-ray model"):
+        session.xray_predictor(folder)
+
+    adapter = get_adapter("xray", "numpy-reference")
+    weights = train_on_local_data(folder, "xray", adapter.init_weights(0), TrainConfig(2, 32, 0.01, 0), "numpy-reference").weights
+    save_global_model(session.models_dir, "xray", weights_to_bytes(weights),
+                      {"architecture": adapter.architecture, "model_version": 1, "local_data_simulated": True})
+    assert session.xray_model_info()["model_version"] == 1
+    predictor = session.xray_predictor(folder)
+    assert session.xray_predictor(folder) is predictor
+    with np.load(folder / "xray" / "val.npz") as z:
+        images = z["images"][:3]
+    assert predictor.size == images.shape[1:]
+    ward = tmp_path / "ward"
+    ward.mkdir()
+    for i, image in enumerate(images):
+        Image.fromarray(image).save(ward / f"x{i}.png")
+    one = predictor.predict_one(read_image(ward / "x0.png", predictor.size))
+    assert one["explanation"]["heatmap"].shape == predictor.size
+    assert one["model"]["trained_on_simulated_data"] is True
+    table, summary = predictor.score(ward, overlay_dir=tmp_path / "ward_xray_overlays")
+    assert summary["images"] == 3 and len(table) == 3
+    assert np.isfinite(table["confidence"].astype(float)).all()
+
+
 def test_import_an_export_with_own_headings_then_score_new_patients(agent_home, tmp_path, monkeypatch):
     """Import with the hospital's own column names; later files with the same headings are scored the same way."""
     import numpy as np

@@ -234,3 +234,46 @@ classifier. Experiment 1f measured the gain on real MIT-BIH records with unseen 
 - **Code.** `ml/ecg/preprocess.py` (`ecg_input`, `prepare_ecg_input`), `ml/ecg/cnn_bilstm.py`
   (`CNNBiLSTMRRAdapter`), `ml/simulation/ecg.py` (`simulate_rr`), `ml/common/real_data.py`
   (`prepare_mitdb_records`).
+
+## X-ray images (agent 1.4.0)
+
+**Predict** in the agent also classifies chest X-rays with the global X-ray model (EfficientNet-B3) that the
+hospital kept from its last X-ray round. Choose **Chest X-ray finding** in the model list, then **Open X-ray
+image…** for one image or **Score a folder of X-rays…** for a whole folder.
+
+![The Predict window with a SIMULATED chest X-ray and its Grad-CAM heat map](results/agent_xray_predict.png)
+
+- **Input.** One frontal chest X-ray as PNG, JPEG, BMP or TIFF, or a folder of them. DICOM (`.dcm`) is read when
+  `pydicom` is installed; otherwise a DICOM file gets a clear message asking for a PNG export instead.
+- **Image size.** Each image is converted to 8-bit greyscale with Pillow and resized to the size of this hospital's
+  own X-ray training images, read from `<data folder>/xray/train.npz`. That is the size the model was trained on
+  (64 × 64 for the simulated hospitals). Without a data folder the agent uses 224 × 224. The image is not cropped,
+  so a non-square image is stretched.
+- **Output.** "Finding likely (82%)" or "No finding likely (71%)", with the probability of each class
+  ("No finding", "Finding present"), shown next to the image and its heat-map overlay.
+  - A folder is written to `<folder>_xray_predictions.csv` next to the folder: one row per file with `file`,
+    `prediction`, `confidence`, `p_no_finding`, `p_finding_present`, `method`, `overlay` and `problem`. A file that
+    cannot be read stays in the table with its reason in `problem`.
+  - The overlays go to `<folder>_xray_overlays/` next to the CSV (heat maps for the first 200 images).
+- **Heat map.** Warm colours mark the regions that pushed the model towards its answer. They are not an outline of a
+  lesion.
+  - **Grad-CAM** when the model runs on PyTorch: the gradient of the predicted class on the deepest convolutional
+    block whose map is still at least 7 × 7 (`analytics/explainability/gradcam.py`). On 64-pixel images that is an
+    8 × 8 map, so the heat map is coarse.
+  - **Occlusion sensitivity** otherwise (the numpy-reference backend has no convolutional layers): a patch an eighth
+    of the image wide is replaced by the image mean, moved half a patch at a time, and the fall in the predicted
+    class's log-odds is recorded (`analytics/explainability/occlusion.py`).
+  - The result always says which of the two was used.
+- **Limits.**
+  - The X-ray model in this project was trained on **SIMULATED** images, unless the hospital prepared NIH
+    ChestX-ray14. The agent says so on every result when the saved model's `local_data_simulated` is true. A
+    result on a real radiograph then says nothing about that patient.
+  - The federated X-ray model is weak. With FedAvg on the simulated hospitals, macro-F1 was 0.527 ± 0.136 after
+    10 rounds, against 0.982 for the centralised upper bound (experiment 1c). It had not converged.
+  - Treat every result as a research output, never as a diagnosis.
+- **Privacy.** The images, the predictions and the heat maps stay on the hospital's computer. Nothing is sent to the
+  server. The agent's activity log says so for every image or folder.
+- **Code.** `ml/prediction/xray.py`, `hospital_agent/medifed_agent/predict_window.py` (X-ray mode),
+  `hospital_agent/medifed_agent/session.py` (`xray_model_info`, `xray_predictor`). Tests:
+  `ml/tests/test_xray_prediction.py` and `test_classify_chest_xrays_with_the_saved_global_xray_model` in
+  `hospital_agent/tests/test_agent.py`.

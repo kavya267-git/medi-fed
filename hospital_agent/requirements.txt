@@ -10,3 +10,5 @@ requests==2.34.2
 keyring>=25
 # Secure aggregation: X25519 key agreement and ChaCha20 masks (analytics/privacy/secure_aggregation.py).
 cryptography>=42
+# X-ray prediction in Predict: reading PNG/JPEG/BMP/TIFF images and writing the heat-map overlays.
+Pillow>=10.2

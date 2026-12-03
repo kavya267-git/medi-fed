@@ -255,6 +255,30 @@ class AgentSession:
         self._ecg_predictor = (key, predictor)
         return predictor
 
+    def xray_model_info(self) -> Optional[dict]:
+        """The saved global X-ray model's info, or None when there is none on this computer yet."""
+        from ml.prediction.xray import xray_model_available
+
+        return xray_model_available(self.models_dir)
+
+    def xray_predictor(self, folder: Optional[Path] = None):
+        """A chest X-ray classifier for the saved global X-ray model, at the size of this hospital's own X-ray
+        training images (``folder``). Runs on this machine only."""
+        from ml.prediction.local import PredictionUnavailable
+        from ml.prediction.xray import XrayPredictor, load_xray_model, training_image_size
+
+        info = self.xray_model_info() or {}
+        key = ("xray", info.get("sha256"), str(folder) if folder else None)
+        cached = getattr(self, "_xray_predictor", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        try:
+            predictor = XrayPredictor(load_xray_model(self.models_dir), training_image_size(folder))
+        except PredictionUnavailable as exc:
+            raise AgentError(str(exc)) from exc
+        self._xray_predictor = (key, predictor)
+        return predictor
+
     def predictor(self, modality: str, folder: Optional[Path]):
         """A predictor for the saved global model, filling gaps from this hospital's own training records.
 
