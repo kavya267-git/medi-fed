@@ -116,11 +116,62 @@ export function LocalMetrics({ metrics }) {
   )
 }
 
+/** One meter per model: epsilon this hospital has spent under DP-SGD, against its maximum. */
+export function PrivacyBudget({ budget }) {
+  const rows = budget?.budgets || []
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        title="No DP-SGD round yet"
+        description="When a round runs with DP-SGD, the hospital reports the privacy it has spent on each model."
+      />
+    )
+  }
+  return (
+    <ul className="space-y-4 px-5 py-4">
+      {rows.map((row) => {
+        const share = Math.min(row.used_share ?? 0, 1)
+        const tone = row.exhausted ? 'bg-alert' : share >= 0.8 ? 'bg-warn' : 'bg-ok'
+        return (
+          <li key={row.modality}>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="flex items-center gap-2">
+                <ModalityTag modality={row.modality} />
+                <span className="text-muted">{row.rounds_with_dp} round(s) with DP-SGD</span>
+              </span>
+              <span className="text-ink">
+                ε {formatNumber(row.epsilon_spent, 2)} of {formatNumber(row.max_epsilon, row.max_epsilon % 1 ? 1 : 0)}
+                <span className="text-muted"> (δ {row.delta})</span>
+                {row.exhausted ? <Badge tone="alert" className="ml-2">Budget used up</Badge> : null}
+              </span>
+            </div>
+            <div
+              className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-line"
+              role="meter"
+              aria-valuemin={0}
+              aria-valuemax={row.max_epsilon}
+              aria-valuenow={row.epsilon_spent}
+              aria-label={`Privacy budget used for ${row.modality}`}
+            >
+              <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.round(share * 100)}%` }} />
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 export default function HospitalDetail() {
   const { hospitalId } = useParams()
   const state = useApi(async () => {
-    const [hospital, metrics] = await Promise.all([api.hospital(hospitalId), api.hospitalMetrics(hospitalId)])
-    return { hospital, metrics }
+    const [hospital, metrics, budget] = await Promise.all([
+      api.hospital(hospitalId),
+      api.hospitalMetrics(hospitalId),
+      // The meter is extra: a failed budget request must not hide the rest of the page.
+      api.privacyBudget(hospitalId).catch(() => null),
+    ])
+    return { hospital, metrics, budget }
   }, [hospitalId])
 
   return (
@@ -130,7 +181,7 @@ export default function HospitalDetail() {
         All hospitals
       </Link>
       <AsyncView state={state} what="this hospital">
-        {({ hospital, metrics }) => (
+        {({ hospital, metrics, budget }) => (
           <>
             <PageHeader
               title={hospital.name}
@@ -156,6 +207,14 @@ export default function HospitalDetail() {
                 <CardBody>
                   <LocalMetrics metrics={metrics} />
                 </CardBody>
+              </Card>
+
+              <Card>
+                <CardHeader
+                  title="Privacy budget (DP-SGD)"
+                  description="Epsilon this hospital has spent on each model (record-level DP-SGD, RDP accountant). It stops taking part once a round would go past the maximum."
+                />
+                <PrivacyBudget budget={budget} />
               </Card>
 
               <Card>

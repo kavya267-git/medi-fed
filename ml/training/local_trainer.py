@@ -25,6 +25,8 @@ class LocalTrainingOutput:
     dataset_source: str
     #: Tabular modalities only: simulated gaps and imputation (counts only), or None.
     missing_values: Optional[dict] = field(default=None)
+    #: DP-SGD only: share of the records' gradients that were clipped (local diagnostic).
+    dp_clipped_share: Optional[float] = field(default=None)
 
 
 def load_training_splits(
@@ -54,11 +56,20 @@ def train_on_local_data(
     config: TrainConfig,
     backend: Optional[str] = None,
     missingness: Optional[MissingnessConfig] = None,
+    dp_sgd=None,
 ) -> LocalTrainingOutput:
-    """Start from the global weights and train on this hospital's own data."""
+    """Start from the global weights and train on this hospital's own data.
+
+    With ``dp_sgd`` (a ``ml.privacy.dp_sgd.DPSGDConfig``) the training is record-level DP-SGD: per-record
+    gradient clipping and Gaussian noise at every step (see ``ml/privacy/dp_sgd.py``)."""
     adapter = get_adapter(modality, backend)
     train, validation, missing = load_training_splits(hospital_dir, modality, missingness)
-    result = adapter.train_local(global_weights, train, config)
+    if dp_sgd is not None:
+        from ml.privacy.dp_sgd import train_dp_sgd
+
+        result = train_dp_sgd(adapter, global_weights, train, config, dp_sgd)
+    else:
+        result = adapter.train_local(global_weights, train, config)
     local_metrics = metrics_from_evaluation(adapter.evaluate(result.weights, validation), adapter.task)
     return LocalTrainingOutput(
         weights=result.weights,
@@ -68,6 +79,7 @@ def train_on_local_data(
         local_validation=local_metrics,
         dataset_source=train.source,
         missing_values=missing,
+        dp_clipped_share=result.dp_clipped_share,
     )
 
 

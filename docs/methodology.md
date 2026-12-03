@@ -196,7 +196,43 @@ produced (untrained model, unsupported scope), the API says so with a reason ins
 guarantee: model updates can leak information about training data (membership inference, gradient
 inversion).
 
-**Differential privacy (prototype).** Chosen per round. At the hospital, before the update leaves:
+**Differential privacy: DP-SGD with an RDP accountant.** Chosen per round (Start a new round), and applied at
+every hospital in that round as record-level DP-SGD (Abadi et al., "Deep Learning with Differential Privacy",
+2016) inside local training (`ml/privacy/dp_sgd.py`). At every optimiser step:
+
+1. the batch is drawn by Poisson sampling: each training record is included with probability q = batch size / n;
+2. each record's gradient is computed separately and clipped to L2 norm `clip_norm` (C);
+3. the clipped gradients are summed and Gaussian noise N(0, (`noise_multiplier` · C)²) is added to every
+   coordinate;
+4. the noisy sum is divided by q·n and given to Adam (post-processing).
+
+Each hospital keeps its own **RDP accountant** (`ml/privacy/accountant.py`) in its own folder
+(`<data folder>/privacy/<modality>.json`), per modality, across rounds and restarts:
+
+- one step is the sampled Gaussian mechanism; its RDP at the integer orders 2-256 is computed exactly
+  (Mironov, Talwar and Zhang, 2019); a round costs epochs · ⌈n / batch size⌉ steps; RDP adds up across steps
+  and rounds;
+- (ε, δ) is the best order of the conversion of Balle et al. (2020, Theorem 21), for the round's δ (default 10⁻⁵);
+- the protected unit is **one patient record** of that hospital (add/remove adjacency);
+- before training, the hospital computes the ε it would have after the round. If that exceeds `max_epsilon`
+  (default 10; a hospital may set a lower cap of its own), it declines the round, with the reason, and
+  nothing is trained or sent;
+- after training it reports only (ε spent, δ, the settings) with its update; the coordinator shows them per
+  hospital (`GET /api/privacy/budget`, the round page and the hospital page).
+
+What the bound does not cover: batch-normalisation layers are frozen during DP-SGD (their statistics are not
+taken from the records); class weighting and the TabNet sparsity term are switched off under DP-SGD, because
+they depend on the data outside the clipping. The bound only covers rounds run with DP-SGD.
+
+Measured on the simulated demo hospitals (EHR, numpy model, σ = 1.1, C = 1, batch 32, one local epoch): the
+first round costs the smallest hospital about ε ≈ 4.7 (δ = 10⁻⁵), and three rounds bring the pooled
+validation loss from 0.476 (starting model) to 0.448, against about 0.442 after one round without DP. With
+two local epochs, the smallest hospitals reach the default cap of 10 during the third round and stop taking
+part. The noise costs accuracy, and small hospitals spend their budget fastest.
+
+**Update-level differential privacy (experiments, and rounds before DP-SGD).** The earlier mechanism, still
+used by the research experiments (including adaptive clipping, experiment 3c) and recorded for older rounds
+(`mechanism: "update"`). At the hospital, before the update leaves:
 
 1. the update Δ = W_local − W_global is scaled so that ‖Δ‖₂ ≤ `clip_norm`;
 2. Gaussian noise N(0, (`noise_multiplier` · `clip_norm`)²) is added to every coordinate.
@@ -234,9 +270,9 @@ while here, as for the fixed clip, each hospital noises its own bit and update b
 hospitals the bit average is therefore noisy, and the clip norm moves slowly: when every update is clipped
 it grows on average by a factor exp(η γ) per round (about 1.105 for η = 0.2, γ = 0.5).
 
-This is an unaudited prototype. With four hospitals, noise large enough to give a small ε destroys model
-quality, and noise small enough to preserve quality gives an ε in the hundreds or thousands - the UI shows
-whichever it is. It is not patient-level DP (that would need DP-SGD inside local training).
+The update-level mechanism protects a hospital's whole update, not a patient: that is why live rounds now use
+DP-SGD. Adaptive clipping applies to the update-level mechanism only, and the coordinator refuses it for
+DP-SGD rounds.
 
 **Not implemented:** secure aggregation (the coordinator sees each hospital's update), encryption of
 updates at rest, protection against a malicious coordinator or malicious hospitals (no robust

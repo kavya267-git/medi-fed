@@ -50,6 +50,7 @@ summary are cut to those regions, and a forecast for any other region gets 403.
 | `assumptions_write` | POST /api/planning/assumptions/{disease} | yes | - | - | - | - | - | - |
 | `vaccine_read` | GET /api/vaccine/plan, /api/vaccine/settings | yes | yes | - | - | - | - | - |
 | `vaccine_settings_write` | POST /api/vaccine/settings | yes | - | - | - | - | - | - |
+| `privacy_budget_read` | GET /api/privacy/budget | yes | yes | yes | own | own | - | - |
 | `users_manage` | GET /api/users, POST /api/users/{id}/role | yes | - | - | - | - | - | - |
 | `registrations_manage` | GET /api/registrations, /registrations/pending-count, POST /registrations/{id}/approve, /reject, /revoke | yes | - | - | - | - | - | - |
 | `node_token_issue` | POST /api/my-hospital/node-token | - | - | - | own | - | - | - |

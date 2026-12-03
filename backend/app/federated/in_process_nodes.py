@@ -19,6 +19,7 @@ from app.federated import coordinator as rounds
 from app.federated.coordinator import Coordinator
 from app.services.hospital_service import HospitalService
 from app.utils.errors import ServiceError
+from ml.privacy.dp_sgd import PrivacyBudgetExhausted
 from ml.training.hospital_node import HospitalNode
 
 logger = logging.getLogger("fl.nodes")
@@ -112,6 +113,8 @@ class InProcessNodes:
                     return
                 try:
                     nodes[hospital_id].train_and_submit(round_id, info)
+                except PrivacyBudgetExhausted as exc:
+                    self._report(round_id, hospital_id, "declined", exc)
                 except ServiceError as exc:
                     # The coordinator already recorded a rejected update; anything
                     # else (e.g. the round moved on) is reported as a node failure.

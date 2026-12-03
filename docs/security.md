@@ -23,7 +23,7 @@ Prediction with the global model runs entirely on the hospital's computer (`ml/p
 | --- | --- | --- |
 | Token or weights read on the network | The agent and nodes require `https://` (certificate verified) unless the server is on this computer or the local network; `MEDIFED_ALLOW_INSECURE_HTTP=1` is for development only | `ml/training/http_transport.py` (`check_server_url`) |
 | Coordinator inspects one hospital's update | **Secure aggregation** (optional per round): each hospital adds pairwise masks that cancel only in the sum, so the coordinator sees only the combined update | `analytics/privacy/secure_aggregation.py` |
-| What the combined model reveals about a patient | **Differential privacy** (optional per round): updates are clipped and Gaussian noise is added; the cost is tracked with zCDP | `analytics/privacy/dp.py` |
+| What the combined model reveals about a patient | **Differential privacy** (optional per round): record-level DP-SGD in each hospital's training (per-record clipping and Gaussian noise); each hospital tracks its own (ε, δ) with an RDP accountant and refuses rounds past its max ε | `ml/privacy/dp_sgd.py`, `ml/privacy/accountant.py` |
 | Stolen node token | Tokens are stored hashed; an admin can revoke a hospital at once and the hospital's operator can issue a new token, which replaces the old one | `backend/app/services/hospital_service.py` |
 | A faulty or tampered update | Shape and architecture checks on every update; Isolation Forest screening flags unusual updates (not available under secure aggregation) | `backend/app/federated/validation.py`, `screening.py` |
 | Mixing incompatible models | Architecture signatures: updates from another architecture are rejected | `ml/common/weights.py` |

@@ -148,7 +148,7 @@ function Privacy() {
 
               <div>
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
-                  Differential privacy <Badge tone="warn">Prototype</Badge>
+                  Differential privacy <Badge tone="brand">DP-SGD (RDP accountant)</Badge>
                 </h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-ink">
                   {dp.mechanism} It is chosen per round in the Start a new round dialog.{' '}
@@ -167,7 +167,7 @@ function Privacy() {
                           <Th>Model</Th>
                           <Th align="right">Updates sent</Th>
                           <Th align="right">With DP</Th>
-                          <Th align="right">Epsilon over DP rounds</Th>
+                          <Th align="right">Epsilon spent</Th>
                           <Th>Bound covers every round</Th>
                         </tr>
                       </thead>
@@ -178,12 +178,14 @@ function Privacy() {
                             <Td>
                               <ModalityTag modality={row.modality} />
                             </Td>
-                            <Td align="right">{row.rounds_total}</Td>
-                            <Td align="right">{row.rounds_with_dp}</Td>
+                            <Td align="right">{row.total_rounds ?? row.rounds_total}</Td>
+                            <Td align="right">{row.dp_rounds ?? row.rounds_with_dp}</Td>
                             <Td align="right">
-                              {row.epsilon_over_dp_rounds === null ? DASH : formatNumber(row.epsilon_over_dp_rounds, 1)}
+                              {(row.epsilon ?? row.epsilon_over_dp_rounds) === null || (row.epsilon ?? row.epsilon_over_dp_rounds) === undefined
+                                ? DASH
+                                : `${formatNumber(row.epsilon ?? row.epsilon_over_dp_rounds, 2)}${row.max_epsilon ? ` of ${row.max_epsilon}` : ''}`}
                             </Td>
-                            <Td>{row.bound_covers_all_rounds ? 'Yes' : 'No'}</Td>
+                            <Td>{(row.complete ?? row.bound_covers_all_rounds) ? 'Yes' : 'No'}</Td>
                           </tr>
                         ))}
                       </tbody>

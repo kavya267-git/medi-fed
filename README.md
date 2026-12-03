@@ -29,7 +29,7 @@ Hospital D ── local training ──┘    (weights, sample counts, summary m
 | Surveillance | Regional weekly counts from hospital-reported totals with small-count suppression, choropleth map, hotspot *candidates* (z-score), never "outbreaks" |
 | Forecasting | Naive, seasonal and autoregressive models compared by rolling-origin validation (MAE, RMSE), forecast with 80% / 95% intervals |
 | Explainability | SHAP (Shapley) values for EHR, global and per prediction; occlusion sensitivity for ECG; Grad-CAM (PyTorch) or occlusion for X-ray |
-| Privacy | Data stays on hospital nodes; optional clipping + Gaussian noise on updates (prototype DP with stated accounting); automated validation checks |
+| Privacy | Data stays on hospital nodes; optional record-level DP-SGD per round (per-record clipping + Gaussian noise, RDP accountant at each hospital, which refuses rounds past its max ε); automated validation checks |
 | Audit | Hash-chained log of every significant event, with chain verification |
 | Auth | Supabase Auth with roles (admin, coordinator, viewer); built-in demo accounts when Supabase is not configured. Anyone can create an account, which is always a read-only viewer; the administrator is a separate account and is the only one who can change roles |
 

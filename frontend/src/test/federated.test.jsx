@@ -78,9 +78,10 @@ describe('StartRoundDialog', () => {
   it('reveals the differential-privacy settings only when enabled', async () => {
     renderDialog()
     expect(screen.queryByLabelText('Noise multiplier')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByLabelText(/Clip each update/))
+    await userEvent.click(screen.getByLabelText(/Train every hospital with DP-SGD/))
     expect(screen.getByLabelText('Noise multiplier')).toBeInTheDocument()
     expect(screen.getByLabelText('Clip norm')).toBeInTheDocument()
+    expect(screen.getByLabelText('Maximum epsilon')).toBeInTheDocument()
   })
 
   it('offers simulated missing values for EHR only, off by default, and sends them as a share', async () => {
@@ -95,17 +96,22 @@ describe('StartRoundDialog', () => {
     expect(api.startRound.mock.calls[0][0].simulated_missing_rate).toBeCloseTo(0.1)
   })
 
-  it('sends adaptive clipping with its target quantile only when chosen', async () => {
+  it('sends DP-SGD settings with the privacy cap, and no adaptive clipping', async () => {
     api.startRound.mockResolvedValue(startedRound)
     renderDialog()
-    await userEvent.click(screen.getByLabelText(/Clip each update/))
-    expect(screen.queryByLabelText('Target quantile')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByLabelText(/Adapt the clip norm/))
-    expect(screen.getByLabelText('Starting clip norm')).toBeInTheDocument()
-    expect(screen.getByLabelText('Target quantile')).toHaveValue(0.5)
+    expect(screen.getByText('Differential privacy: DP-SGD (RDP accountant)')).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText(/Train every hospital with DP-SGD/))
+    expect(screen.getByLabelText('Noise multiplier')).toHaveValue(1.1)
+    const cap = screen.getByLabelText('Maximum epsilon')
+    expect(cap).toHaveValue(10)
+    await userEvent.clear(cap)
+    await userEvent.type(cap, '5')
+    expect(screen.queryByLabelText(/Adapt the clip norm/)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Start round' }))
     await waitFor(() => expect(api.startRound).toHaveBeenCalled())
-    expect(api.startRound.mock.calls[0][0].differential_privacy).toMatchObject({ enabled: true, adaptive_clipping: true, target_quantile: 0.5 })
+    const dp = api.startRound.mock.calls[0][0].differential_privacy
+    expect(dp).toMatchObject({ enabled: true, clip_norm: 1, noise_multiplier: 1.1, max_epsilon: 5 })
+    expect(dp).not.toHaveProperty('adaptive_clipping')
   })
 
   it('sends secure aggregation only when chosen, off by default', async () => {

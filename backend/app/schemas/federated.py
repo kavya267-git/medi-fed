@@ -27,6 +27,8 @@ class DifferentialPrivacyConfig(BaseModel):
     target_quantile: float = Field(default=0.5, gt=0, lt=1)
     clip_learning_rate: float = Field(default=0.2, gt=0, le=5)
     quantile_budget_share: float = Field(default=0.1, gt=0, lt=1)
+    #: DP-SGD: each hospital refuses a round that would take its spending on this modality past this epsilon.
+    max_epsilon: float = Field(default=10.0, gt=0, le=1000)
 
 
 class StartRoundRequest(BaseModel):

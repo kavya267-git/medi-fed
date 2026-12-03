@@ -54,6 +54,9 @@ export const api = {
   recordAlertOutcome: (id, outcome, note) =>
     post(`/api/alerts/${encodeURIComponent(id)}/outcome`, { outcome, note }, { keys: ['id', 'state'] }, 'alert'),
 
+  // Privacy budget (DP-SGD): epsilon each hospital has spent, as it reported it
+  privacyBudget: (hospitalId) =>
+    get('/api/privacy/budget', hospitalId ? { hospital_id: hospitalId } : undefined, { keys: ['budgets'] }, 'privacy budget'),
   // Vaccine planning
   vaccinePlan: (params) => get('/api/vaccine/plan', params, { keys: ['available', 'settings'] }, 'vaccine plan'),
   vaccineSettings: () => get('/api/vaccine/settings', undefined, { keys: ['coverage_target'] }, 'vaccine settings'),

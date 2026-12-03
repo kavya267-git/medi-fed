@@ -261,6 +261,11 @@ class Coordinator:
             raise ValidationFailed(str(exc)) from exc
         if min_participants < 1:
             raise ValidationFailed("min_participants must be at least 1")
+        if dp.enabled and dp.adaptive_clipping and dp.mechanism == "dp-sgd":
+            raise ValidationFailed(
+                "Adaptive clipping applies to update-level DP. Rounds use DP-SGD, which clips each record's gradient "
+                "to clip_norm instead; turn adaptive clipping off."
+            )
         if dp.enabled and dp.adaptive_clipping:
             dp = self._adaptive_start(modality, dp)
         if not 0.0 <= simulated_missing_rate <= 0.5:

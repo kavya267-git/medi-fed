@@ -46,6 +46,7 @@ REQUESTS = {
         {"admission_rate": 0.2, "icu_share": 0.05, "length_of_stay_days": 4},
     ),
     "vaccine_read": ("get", "/api/vaccine/settings", None),
+    "privacy_budget_read": ("get", "/api/privacy/budget", None),
     "vaccine_settings_write": ("post", "/api/vaccine/settings", {"coverage_target": 0.8}),
     "users_manage": ("get", "/api/users", None),
     "registrations_manage": ("get", "/api/registrations", None),

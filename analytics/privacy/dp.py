@@ -1,6 +1,9 @@
-"""Differential-privacy mechanism for model updates (PROTOTYPE).
+"""Update-level differential privacy (clipping and noising a hospital's whole update), and the round's DP settings.
 
-What is implemented, for real, at the hospital node before an update leaves:
+Live rounds now use record-level **DP-SGD** with an RDP accountant at each hospital (``ml/privacy/dp_sgd.py`` and
+``ml/privacy/accountant.py``; ``DPConfig.mechanism == "dp-sgd"``, the default). The update-level mechanism below is
+kept for the research experiments (``experiments/harness.py``, including adaptive clipping) and for rounds stored
+before the change (``mechanism == "update"``). What it does:
 
 1. the update ``delta = W_local - W_global`` is clipped to an L2 norm of at
    most ``clip_norm``;
@@ -71,6 +74,11 @@ class DPConfig:
     #: Share of each round's privacy budget (rho) spent on the clipping bit. Fixes sigma_b relative to the
     #: noise multiplier, so the split is valid at every noise level: sigma_b = z / (2 sqrt(share)).
     quantile_budget_share: float = 0.1
+    #: "dp-sgd": record-level DP-SGD at the hospital (live rounds). "update": the update-level mechanism in this
+    #: module (experiments, and rounds stored before DP-SGD).
+    mechanism: str = "dp-sgd"
+    #: DP-SGD: a hospital stops taking part once another round would take it past this epsilon.
+    max_epsilon: float = 10.0
 
     def validate(self) -> None:
         if not self.enabled:
@@ -81,6 +89,10 @@ class DPConfig:
             raise ValueError("noise_multiplier must be positive when differential privacy is enabled")
         if not (0 < self.delta < 1):
             raise ValueError("delta must be in (0, 1)")
+        if self.mechanism not in ("dp-sgd", "update"):
+            raise ValueError("mechanism must be 'dp-sgd' or 'update'")
+        if not (self.max_epsilon > 0):
+            raise ValueError("max_epsilon must be positive")
         if self.adaptive_clipping:
             if not (0 < self.target_quantile < 1):
                 raise ValueError("target_quantile must be in (0, 1)")
@@ -117,6 +129,9 @@ class DPConfig:
             target_quantile=float(payload.get("target_quantile", 0.5)),
             clip_learning_rate=float(payload.get("clip_learning_rate", DEFAULT_CLIP_LEARNING_RATE)),
             quantile_budget_share=float(payload.get("quantile_budget_share", 0.1)),
+            # Rounds stored before DP-SGD carry no mechanism: they used the update-level one.
+            mechanism=str(payload.get("mechanism", "update")),
+            max_epsilon=float(payload.get("max_epsilon", 10.0)),
         )
 
 

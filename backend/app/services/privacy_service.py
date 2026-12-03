@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from analytics.privacy import validation
 from analytics.privacy.dp import ACCOUNTING_ASSUMPTIONS, account_rounds
 from app.database import Database
+from ml.privacy.dp_sgd import MECHANISM as DP_SGD
+
+DP_SGD_ASSUMPTIONS = [
+    "The protected unit is one patient record of a hospital's training data (add/remove adjacency).",
+    "Each optimiser step is the sampled Gaussian mechanism: Poisson-sampled batch (rate q = batch size / records), "
+    "each record's gradient clipped to clip_norm, Gaussian noise of standard deviation noise_multiplier x clip_norm.",
+    "Each hospital keeps its own RDP accountant (orders 2-256) on its own computer and reports only the resulting "
+    "epsilon for its target delta; RDP is converted with Balle et al. (2020), Theorem 21.",
+    "Batch-normalisation statistics are frozen during DP-SGD; class weighting and the TabNet sparsity term are off.",
+    "A hospital refuses a round that would take it past max_epsilon for that modality.",
+    "A round run without DP has no formal bound, so the cumulative figure only holds if every round used DP.",
+]
 
 PRIVACY_STATEMENT = (
     "Federated learning reduces the need to centralise raw patient data: hospitals train locally and share "
@@ -45,9 +57,20 @@ class PrivacyService:
                 for u in accepted
                 if u["hospital_id"] == hospital_id and u["modality"] == modality
             ]
+            sgd = [r for r in reports if r.get("mechanism") == DP_SGD]
+            if sgd:
+                # The hospital's own accountant: its latest report carries the cumulative epsilon.
+                last = sgd[-1]
+                accounting.append({
+                    "hospital_id": hospital_id, "modality": modality, "mechanism": DP_SGD,
+                    "dp_rounds": len(sgd), "total_rounds": len(reports),
+                    "epsilon": last.get("epsilon_spent"), "delta": last.get("delta"),
+                    "max_epsilon": last.get("max_epsilon"), "complete": len(sgd) == len(reports),
+                })
+                continue
             entry = account_rounds(reports)
             entry.pop("assumptions")
-            accounting.append({"hospital_id": hospital_id, "modality": modality, **entry})
+            accounting.append({"hospital_id": hospital_id, "modality": modality, "mechanism": "update-level", **entry})
 
         latest_round = self.db.fetch_one("SELECT id, config FROM fl_rounds ORDER BY started_at DESC LIMIT 1")
         return {
@@ -70,8 +93,9 @@ class PrivacyService:
                 ],
             },
             "differential_privacy": {
-                "prototype": True,
-                "mechanism": "Per-update L2 clipping followed by Gaussian noise, applied at the hospital node.",
+                "prototype": False,
+                "mechanism": "DP-SGD (RDP accountant): per-record gradient clipping and Gaussian noise in each "
+                "hospital's local training, with the privacy spent tracked by each hospital.",
                 "configured_per_round": True,
                 "latest_round": None
                 if latest_round is None
@@ -80,7 +104,8 @@ class PrivacyService:
                     **latest_round["config"]["differential_privacy"],
                 },
                 "accounting": accounting,
-                "assumptions": ACCOUNTING_ASSUMPTIONS,
+                "assumptions": DP_SGD_ASSUMPTIONS,
+                "update_level_assumptions": ACCOUNTING_ASSUMPTIONS,
             },
             "small_cell_suppression": {"threshold": settings.suppression_threshold},
             "checks": checks,
@@ -90,3 +115,40 @@ class PrivacyService:
                 "raw data at the hospitals, not a proof of privacy and not a compliance assessment."
             ),
         }
+
+    def budget(self, hospital_id: Optional[str] = None) -> Dict[str, Any]:
+        """Privacy spent per hospital and modality under DP-SGD: the cumulative (epsilon, delta) each hospital
+        reported with its latest update, its cap, and the share of the cap used."""
+        params: Dict[str, Any] = {}
+        where = "status != 'REJECTED'"
+        if hospital_id:
+            where += " AND hospital_id = :h"
+            params["h"] = hospital_id
+        updates = self.db.fetch_all(
+            f"SELECT hospital_id, modality, round_id, dp_report, received_at FROM model_updates WHERE {where} "
+            "ORDER BY received_at",
+            params,
+        )
+        latest: Dict[tuple, Dict[str, Any]] = {}
+        for update in updates:
+            report = update["dp_report"] or {}
+            if report.get("mechanism") != DP_SGD:
+                continue
+            latest[(update["hospital_id"], update["modality"])] = {
+                "hospital_id": update["hospital_id"],
+                "modality": update["modality"],
+                "epsilon_spent": report.get("epsilon_spent"),
+                "delta": report.get("delta"),
+                "max_epsilon": report.get("max_epsilon"),
+                "rounds_with_dp": report.get("rounds_with_dp"),
+                "last_round_id": update["round_id"],
+                "reported_at": update["received_at"],
+            }
+        budgets: List[Dict[str, Any]] = []
+        for entry in latest.values():
+            spent, cap = entry["epsilon_spent"], entry["max_epsilon"]
+            entry["used_share"] = None if not cap or spent is None else round(min(spent / cap, 1.0), 4)
+            entry["exhausted"] = bool(cap and spent is not None and spent >= cap)
+            budgets.append(entry)
+        budgets.sort(key=lambda b: (b["hospital_id"], b["modality"]))
+        return {"hospital_id": hospital_id, "mechanism": DP_SGD, "budgets": budgets}

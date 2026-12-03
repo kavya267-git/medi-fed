@@ -37,8 +37,16 @@ function GlobalMetrics({ round }) {
   )
 }
 
+/** "1.84 of 10" for a hospital's privacy spending under DP-SGD (from its round metrics), or a dash. */
+export function privacyUsed(privacy) {
+  if (!privacy || privacy.epsilon_spent === null || privacy.epsilon_spent === undefined) return DASH
+  return `${formatNumber(privacy.epsilon_spent, 2)} of ${formatNumber(privacy.max_epsilon, privacy.max_epsilon % 1 ? 1 : 0)}`
+}
+
 export function ParticipantsTable({ round }) {
   const coefficients = round.config?.aggregation?.coefficients || {}
+  const dpSgd = Boolean(round.config?.differential_privacy?.enabled) && round.config.differential_privacy.mechanism !== 'update'
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse">
@@ -52,6 +60,13 @@ export function ParticipantsTable({ round }) {
             <Th align="right">
               <span title={F1_KIND[round.modality]?.full}>Local model F1{F1_KIND[round.modality] ? `, ${F1_KIND[round.modality].short}` : ''}</span>
             </Th>
+            {dpSgd ? (
+              <Th align="right">
+                <span title="Privacy this hospital has spent on this model so far (epsilon, delta 1e-5), against its maximum">
+                  Privacy budget (ε used)
+                </span>
+              </Th>
+            ) : null}
             <Th>Update check</Th>
           </tr>
         </thead>
@@ -72,6 +87,7 @@ export function ParticipantsTable({ round }) {
                 </Td>
                 <Td align="right">{lastEpoch ? lastEpoch.loss.toFixed(3) : DASH}</Td>
                 <Td align="right">{validation ? formatPercent(validation.f1) : DASH}</Td>
+                {dpSgd ? <Td align="right">{privacyUsed(participant.local_metrics?.privacy)}</Td> : null}
                 <Td className="whitespace-nowrap">
                   <ScreeningCell screening={participant.screening} />
                 </Td>
@@ -283,7 +299,11 @@ function RoundPanel({ roundId, hospitals, canManage, onChanged }) {
               { term: 'Deadline', value: config.deadline ? `${config.deadline.seconds} s per stage` : 'None' },
               {
                 term: 'Differential privacy',
-                value: dp.enabled ? `On: clip ${dp.clip_norm}, noise ×${dp.noise_multiplier} (prototype)` : 'Off',
+                value: dp.enabled
+                  ? dp.mechanism === 'update'
+                    ? `On (update-level): clip ${dp.clip_norm}, noise ×${dp.noise_multiplier}`
+                    : `DP-SGD (RDP accountant): clip ${dp.clip_norm}, noise ×${dp.noise_multiplier}, max ε ${dp.max_epsilon ?? 10}`
+                  : 'Off',
               },
               { term: 'Duration', value: durationBetween(round.started_at, round.ended_at) },
             ]}

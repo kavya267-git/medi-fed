@@ -147,19 +147,21 @@ def test_privacy_report(client, coordinator):
     checks = {check["id"]: check["status"] for check in report["checks"]}
     assert checks["central_schema"] == "PASS" and checks["storage_separation"] == "PASS"
     assert checks["small_cells"] == "PASS"
-    assert report["differential_privacy"]["prototype"] is True
+    assert report["differential_privacy"]["prototype"] is False
+    assert "DP-SGD" in report["differential_privacy"]["mechanism"]
 
     round_id = client.post(
         "/api/federated/rounds/start",
-        json={"modality": "ehr", "differential_privacy": {"enabled": True, "clip_norm": 1.0, "noise_multiplier": 0.5}},
+        json={"modality": "ehr", "differential_privacy": {"enabled": True, "clip_norm": 1.0, "noise_multiplier": 1.1}},
         headers=coordinator,
     ).json()["id"]
     assert wait_for_round(client, coordinator, round_id)["status"] == "COMPLETED"
     report = client.get("/api/analytics/privacy", headers=coordinator).json()
     accounting = report["differential_privacy"]["accounting"]
     assert len(accounting) == 4
-    assert all(entry["rounds_with_dp"] == 1 and entry["bound_covers_all_rounds"] for entry in accounting)
-    assert all(entry["epsilon_over_dp_rounds"] > 0 for entry in accounting)
+    assert all(entry["mechanism"] == "DP-SGD (RDP accountant)" for entry in accounting)
+    assert all(entry["dp_rounds"] == 1 and entry["complete"] for entry in accounting)
+    assert all(0 < entry["epsilon"] <= entry["max_epsilon"] for entry in accounting)
 
 
 def test_analytics_events_are_audited(client, coordinator):

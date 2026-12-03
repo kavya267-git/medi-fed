@@ -199,8 +199,9 @@ def test_interrupted_rounds_are_failed_on_restart(ctx):
     assert ctx.coordinator.get_round(created["id"])["status"] == rounds.FAILED
 
 
-def test_differential_privacy_round_reports_clipping_and_noise(ctx):
-    finished = run_round(ctx, "ehr", dp=DPConfig(enabled=True, clip_norm=0.5, noise_multiplier=0.01))
+def test_update_level_dp_round_reports_clipping_and_noise(ctx):
+    """The earlier update-level mechanism, still used by the experiments and by rounds stored before DP-SGD."""
+    finished = run_round(ctx, "ehr", dp=DPConfig(enabled=True, clip_norm=0.5, noise_multiplier=0.01, mechanism="update"))
     assert finished["status"] == rounds.COMPLETED
     for update in ctx.coordinator.updates(finished["id"]):
         report = update["dp_report"]

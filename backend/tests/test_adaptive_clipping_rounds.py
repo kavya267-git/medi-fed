@@ -1,4 +1,6 @@
-"""Adaptive clipping in platform rounds: the clip norm carries over from one finished adaptive round to the next."""
+"""Adaptive clipping (update-level DP): the clip norm carries over from one finished adaptive round to the next.
+
+Live rounds use DP-SGD, where adaptive clipping does not apply and is refused; the update-level mechanism keeps it."""
 
 import math
 
@@ -7,7 +9,7 @@ from backend_test_helpers import run_round
 
 
 def _dp(clip=0.5):
-    return DPConfig(enabled=True, clip_norm=clip, noise_multiplier=0.01, adaptive_clipping=True)
+    return DPConfig(enabled=True, clip_norm=clip, noise_multiplier=0.01, adaptive_clipping=True, mechanism="update")
 
 
 def test_clip_norm_is_updated_from_noised_bits_and_used_by_the_next_round(ctx):
@@ -36,3 +38,12 @@ def test_adaptive_rounds_of_another_modality_are_independent(ctx):
     run_round(ctx, "ehr", dp=_dp())
     ecg = ctx.coordinator.start_round("ecg", ctx.hospitals.list_raw(), "tester", dp=_dp(clip=2.0))
     assert ecg["config"]["differential_privacy"]["clip_norm"] == 2.0
+
+
+def test_adaptive_clipping_is_refused_for_dp_sgd_rounds(ctx):
+    import pytest
+
+    from app.utils.errors import ValidationFailed
+
+    with pytest.raises(ValidationFailed, match="Adaptive clipping applies to update-level DP"):
+        run_round(ctx, "ehr", dp=DPConfig(enabled=True, clip_norm=1.0, noise_multiplier=1.1, adaptive_clipping=True))

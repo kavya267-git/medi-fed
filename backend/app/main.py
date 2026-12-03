@@ -24,6 +24,7 @@ from app.routers import (
     my_hospital,
     officer,
     planning,
+    privacy,
     registrations,
     system,
     users,
@@ -101,7 +102,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     for module in (
         system, auth, users, hospitals, my_hospital, federated, models, analytics, audit, officer, planning, registrations,
-        vaccine,
+        vaccine, privacy,
     ):
         app.include_router(module.router)
 

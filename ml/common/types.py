@@ -87,6 +87,8 @@ class TrainResult:
     num_samples: int
     history: List[dict] = field(default_factory=list)  # one entry per local epoch
     duration_seconds: float = 0.0
+    #: DP-SGD only: share of the records' gradients that were clipped (a local diagnostic; never sent).
+    dp_clipped_share: Optional[float] = None
 
 
 @dataclass
