@@ -225,6 +225,15 @@ CREATE TABLE IF NOT EXISTS disease_assumptions (
     updated_at TIMESTAMPTZ NOT NULL
 );
 
+-- Vaccine planning parameters (one row, id 'current'); see docs/vaccine-planning.md.
+CREATE TABLE IF NOT EXISTS vaccine_settings (
+    id TEXT PRIMARY KEY,
+    settings JSONB NOT NULL,
+    is_default BOOLEAN NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS alerts (
     id BIGSERIAL PRIMARY KEY,
     region_id TEXT NOT NULL,

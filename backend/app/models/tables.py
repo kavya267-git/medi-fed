@@ -233,6 +233,14 @@ TABLES: Dict[str, List[Column]] = {
         ("entered_by", "text", "NOT NULL"),
         ("entered_at", "timestamp", "NOT NULL"),
     ],
+    # Vaccine planning parameters (one row, id "current"); absent = the labelled defaults. Set by an administrator.
+    "vaccine_settings": [
+        ("id", "text", "PRIMARY KEY"),
+        ("settings", "json", "NOT NULL"),
+        ("is_default", "boolean", "NOT NULL"),
+        ("updated_by", "text", "NOT NULL"),
+        ("updated_at", "timestamp", "NOT NULL"),
+    ],
     # Per disease: share of cases admitted, ICU share of admissions, average stay. Set by an administrator.
     "disease_assumptions": [
         ("disease", "text", "PRIMARY KEY"),

@@ -27,6 +27,7 @@ from app.routers import (
     registrations,
     system,
     users,
+    vaccine,
 )
 from app.services.context import bootstrap, build_context
 from app.utils.errors import ServiceError
@@ -99,7 +100,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return JSONResponse(status_code=500, content={"detail": "The server hit an unexpected error."})
 
     for module in (
-        system, auth, users, hospitals, my_hospital, federated, models, analytics, audit, officer, planning, registrations
+        system, auth, users, hospitals, my_hospital, federated, models, analytics, audit, officer, planning, registrations,
+        vaccine,
     ):
         app.include_router(module.router)
 

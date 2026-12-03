@@ -105,6 +105,7 @@ The PyTorch model tests are skipped automatically when PyTorch is not installed.
 - [docs/api.md](docs/api.md) - every endpoint
 - [docs/prediction.md](docs/prediction.md) - the diabetes model (real PIMA records) and predicting for new patients in the hospital agent
 - [docs/resource-planning.md](docs/resource-planning.md) - how the hospital bed projection is calculated, with a worked example
+- [docs/vaccine-planning.md](docs/vaccine-planning.md) - vaccine doses needed per region from the forecasts (planning estimate), with a worked example
 - [docs/security.md](docs/security.md) - what leaves a hospital, how it is protected (HTTPS, secure aggregation, differential privacy, tokens, audit log) and the limits
 - [docs/permissions.md](docs/permissions.md) - roles (including health officers, researchers and hospital managers), what each may do, and the demo accounts
 - [data/boundaries/README.md](data/boundaries/README.md) - the Karnataka district boundaries (geoBoundaries, ODbL 1.0) and how to load them

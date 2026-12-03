@@ -16,6 +16,7 @@ from app.analytics.ensemble_service import EnsembleService
 from app.analytics.explainability_service import ExplainabilityService
 from app.analytics.forecast_service import ForecastService
 from app.analytics.planning_service import PlanningService
+from app.analytics.vaccine_service import VaccineService
 from app.analytics.situation_service import SituationService
 from app.analytics.surveillance_service import SurveillanceService
 from app.config import Settings
@@ -56,6 +57,7 @@ class AppContext:
     alerts: Optional[AlertService] = None
     situation: Optional[SituationService] = None
     planning: Optional[PlanningService] = None
+    vaccine: Optional[VaccineService] = None
     deadlines: Optional[DeadlineWatcher] = None
     registrations: Optional[RegistrationService] = None
 
@@ -156,6 +158,7 @@ def build_context(settings: Settings) -> AppContext:
             db, audit, surveillance, ensemble, settings.demo_hospital_regions if settings.demo_mode else None
         ),
         registrations=RegistrationService(db, audit, auth, hospitals),
+        vaccine=VaccineService(db, audit, surveillance, ensemble),
     )
 
 

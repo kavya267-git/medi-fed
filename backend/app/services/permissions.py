@@ -63,6 +63,8 @@ PERMISSIONS: Dict[str, tuple] = {
     ),
     "capacity_write": (("hospital_manager", "hospital"), "POST /api/planning/capacity"),
     "assumptions_write": (("admin",), "POST /api/planning/assumptions/{disease}"),
+    "vaccine_read": (("admin", "coordinator"), "GET /api/vaccine/plan, /api/vaccine/settings"),
+    "vaccine_settings_write": (("admin",), "POST /api/vaccine/settings"),
     "users_manage": (("admin",), "GET /api/users, POST /api/users/{id}/role"),
     "registrations_manage": (
         ("admin",),
