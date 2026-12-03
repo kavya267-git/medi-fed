@@ -235,7 +235,7 @@ classifier. Experiment 1f measured the gain on real MIT-BIH records with unseen 
   (`CNNBiLSTMRRAdapter`), `ml/simulation/ecg.py` (`simulate_rr`), `ml/common/real_data.py`
   (`prepare_mitdb_records`).
 
-## X-ray images (agent 1.4.0)
+## X-ray images (agent 1.4.0; overlay and files from 1.4.1)
 
 **Predict** in the agent also classifies chest X-rays with the global X-ray model (EfficientNet-B3) that the
 hospital kept from its last X-ray round. Choose **Chest X-ray finding** in the model list, then **Open X-ray
@@ -251,17 +251,21 @@ image…** for one image or **Score a folder of X-rays…** for a whole folder.
   so a non-square image is stretched.
 - **Output.** "Finding likely (82%)" or "No finding likely (71%)", with the probability of each class
   ("No finding", "Finding present"), shown next to the image and its heat-map overlay.
+  - One image: `<file>_xray_predictions.csv` (one row, with the model version, the SIMULATED flag and the
+    disclaimer) and `<file>_gradcam.png` (the overlay) are saved next to the image.
   - A folder is written to `<folder>_xray_predictions.csv` next to the folder: one row per file with `file`,
     `prediction`, `confidence`, `p_no_finding`, `p_finding_present`, `method`, `overlay` and `problem`. A file that
     cannot be read stays in the table with its reason in `problem`.
-  - The overlays go to `<folder>_xray_overlays/` next to the CSV (heat maps for the first 200 images).
-- **Heat map.** Warm colours mark the regions that pushed the model towards its answer. They are not an outline of a
-  lesion.
+  - The overlays go to `<folder>_xray_overlays/<file>_gradcam.png` next to the CSV (heat maps for the first 200
+    images).
+- **Heat map.** Drawn in the jet colour map at 0.4 opacity over the X-ray: red marks the regions that pushed the model
+  most towards its answer, blue the least. They are not an outline of a lesion. The map is scaled to [0, 1] and
+  resized to the image.
   - **Grad-CAM** when the model runs on PyTorch: the gradient of the predicted class on the deepest convolutional
     block whose map is still at least 7 × 7 (`analytics/explainability/gradcam.py`). On 64-pixel images that is an
     8 × 8 map, so the heat map is coarse.
-  - **Occlusion sensitivity** otherwise (the numpy-reference backend has no convolutional layers): a patch an eighth
-    of the image wide is replaced by the image mean, moved half a patch at a time, and the fall in the predicted
+  - **Occlusion sensitivity** otherwise (the numpy-reference backend has no convolutional layers): a 16 × 16 patch
+    (half the image for images smaller than 32 pixels) is replaced by the image mean, moved 8 pixels at a time, and the fall in the predicted
     class's log-odds is recorded (`analytics/explainability/occlusion.py`).
   - The result always says which of the two was used.
 - **Limits.**

@@ -41,6 +41,10 @@ DEFAULT_SIZE = 224
 MAX_EXPLAINED_IMAGES = 200
 #: The class whose probability decides the headline.
 FINDING = 1
+#: Occlusion fallback: side of the square patch hidden at a time (pixels); it moves half a patch each step.
+OCCLUSION_PATCH = 16
+#: Heat-map overlay: opacity of the jet colour map over the X-ray.
+OVERLAY_ALPHA = 0.4
 
 PathLike = Union[str, Path]
 
@@ -241,7 +245,7 @@ class XrayPredictor:
             method = f"{GRADCAM_METHOD} (layer {cam['layer']}, {cam['layer_resolution'][0]}x{cam['layer_resolution'][1]} map)"
             return {"heatmap": heatmap, "method": method, "kind": "Grad-CAM"}
         height, width = image.shape
-        patch = max(2, min(height, width) // 8)
+        patch = max(2, min(OCCLUSION_PATCH, min(height, width) // 2))
         stride = max(1, patch // 2)
         occluded = occlusion_image(
             self.probabilities, image.astype(np.float32) / 255.0, cls, patch=patch, stride=stride
@@ -262,6 +266,31 @@ class XrayPredictor:
         result["model"] = self.model_summary()
         result["disclaimer"] = DISCLAIMER
         return result
+
+    def predict_file(self, path: PathLike, out_dir: Optional[PathLike] = None) -> dict:
+        """Classify one image file and save the results next to it (or in ``out_dir``):
+        ``<file>_xray_predictions.csv`` (one row) and ``<file>_gradcam.png`` (the heat-map overlay).
+        Returns the result with ``csv_path``, ``overlay_path`` and the image it read."""
+        path = Path(path)
+        folder = Path(out_dir) if out_dir is not None else path.parent
+        folder.mkdir(parents=True, exist_ok=True)
+        image = read_image(path, self.size)
+        result = self.predict_one(image)
+        overlay = overlay_png(image, result["explanation"]["heatmap"], folder / f"{path.stem}_gradcam.png")
+        row = {
+            "file": path.name,
+            "prediction": result["prediction"],
+            "confidence": round(result["confidence"], 4),
+            **{_column(name): round(p, 4) for name, p in result["probabilities"].items()},
+            "method": result["explanation"]["kind"],
+            "overlay": overlay.name,
+            "model_version": result["model"]["version"],
+            "trained_on_simulated_data": result["model"]["trained_on_simulated_data"],
+            "disclaimer": DISCLAIMER,
+        }
+        csv_path = folder / f"{path.stem}_xray_predictions.csv"
+        pd.DataFrame([row]).to_csv(csv_path, index=False)
+        return {**result, "image": image, "csv_path": csv_path, "overlay_path": overlay}
 
     def model_summary(self) -> dict:
         info = self.model.info
@@ -296,7 +325,7 @@ class XrayPredictor:
                 row["method"] = explanation["kind"]
                 methods.add(explanation["method"])
                 if overlay_dir is not None:
-                    target = Path(overlay_dir) / f"{path.stem}_heatmap.png"
+                    target = Path(overlay_dir) / f"{path.stem}_gradcam.png"
                     overlay_png(image, explanation["heatmap"], target)
                     row["overlay"] = target.name
             rows.append(row)
@@ -341,9 +370,19 @@ def image_png(image: np.ndarray, path: PathLike, display_size: Optional[int] = N
     return path
 
 
+def jet(values: np.ndarray) -> np.ndarray:
+    """The jet colour map (dark blue, blue, cyan, yellow, red, dark red) for values in [0, 1], as RGB 0-255."""
+    v = np.clip(np.asarray(values, dtype=np.float64), 0.0, 1.0)
+    red = np.clip(1.5 - np.abs(4.0 * v - 3.0), 0.0, 1.0)
+    green = np.clip(1.5 - np.abs(4.0 * v - 2.0), 0.0, 1.0)
+    blue = np.clip(1.5 - np.abs(4.0 * v - 1.0), 0.0, 1.0)
+    return np.stack([red, green, blue], axis=-1) * 255.0
+
+
 def overlay_png(image: np.ndarray, heatmap: np.ndarray, path: PathLike, display_size: Optional[int] = None,
-                opacity: float = 0.55) -> Path:
-    """The X-ray with the heat map on top: transparent where the map is near 0, yellow to red as it rises."""
+                opacity: float = OVERLAY_ALPHA) -> Path:
+    """The X-ray with the heat map on top in the jet colour map (blue = little influence, red = most), blended
+    at ``opacity`` (0.4 by default)."""
     from PIL import Image
 
     grey = np.asarray(image, dtype=np.float64)
@@ -354,9 +393,7 @@ def overlay_png(image: np.ndarray, heatmap: np.ndarray, path: PathLike, display_
             dtype=np.float64,
         ) / 255.0
     base = np.repeat(grey[..., None], 3, axis=2)
-    colour = np.stack([np.full_like(heat, 255.0), 255.0 * (1.0 - heat), np.zeros_like(heat)], axis=2)
-    alpha = (opacity * np.clip((heat - 0.15) / 0.85, 0.0, 1.0))[..., None]
-    blended = (base * (1.0 - alpha) + colour * alpha).round().clip(0, 255).astype(np.uint8)
+    blended = (base * (1.0 - opacity) + jet(heat) * opacity).round().clip(0, 255).astype(np.uint8)
     picture = Image.fromarray(blended)
     if display_size:
         picture = picture.resize((display_size, display_size), Image.BILINEAR)

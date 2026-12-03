@@ -335,13 +335,14 @@ class PredictWindow:
         self._show("Looking at the X-ray…", "", None)
 
         def work():
-            from ml.prediction.xray import image_png, overlay_png, read_image
+            from ml.prediction.xray import image_png, overlay_png
 
             predictor = self.session.xray_predictor(folder)
-            image = read_image(source, predictor.size)
-            result = predictor.predict_one(image)
+            # Writes <file>_xray_predictions.csv and <file>_gradcam.png next to the image.
+            result = predictor.predict_file(source)
+            image = result["image"]
             shown = image_png(image, tmp / "xray.png", XRAY_DISPLAY)
-            heat = overlay_png(image, result["explanation"]["heatmap"], tmp / "heatmap.png", XRAY_DISPLAY)
+            heat = overlay_png(image, result["explanation"]["heatmap"], tmp / "gradcam.png", XRAY_DISPLAY)
             return result, shown, heat, predictor.size
 
         def done(result, error):
@@ -369,8 +370,10 @@ class PredictWindow:
         for name, p in result["probabilities"].items():
             lines.append(f"   • {name}: {p:.0%}")
         lines.append(f"\nHeat map: {result['explanation']['method']}.")
-        lines.append("Warm colours mark the regions that pushed the model towards its answer; they are not an outline "
-                     "of a lesion.")
+        lines.append("Jet colours: red marks the regions that pushed the model most towards its answer, blue the least; "
+                     "they are not an outline of a lesion.")
+        if result.get("csv_path"):
+            lines.append(f"Saved next to the image: {Path(result['csv_path']).name} and {Path(result['overlay_path']).name}.")
         model = result["model"]
         lines.append(f"Model: {model.get('architecture')} v{model.get('version')} from {model.get('round_id')}.")
         if model.get("trained_on_simulated_data"):

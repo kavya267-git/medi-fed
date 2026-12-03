@@ -14,6 +14,7 @@ from ml.prediction.xray import (
     XrayPredictor,
     describe_summary,
     load_xray_model,
+    jet,
     overlay_png,
     read_image,
     read_images,
@@ -110,7 +111,7 @@ def test_scores_a_folder_and_writes_the_table_and_overlays(setup, tmp_path):
     assert summary["images"] == len(images) and summary["unreadable"] == 1
     assert sum(summary["counts"].values()) == len(images)
     assert summary["model"]["trained_on_simulated_data"] is True and summary["disclaimer"] == DISCLAIMER
-    assert len(list(overlays.glob("*_heatmap.png"))) == len(images)
+    assert len(list(overlays.glob("*_gradcam.png"))) == len(images)
     assert "4 image(s)" in describe_summary(summary)
 
 
@@ -154,8 +155,11 @@ def test_overlay_png_has_the_image_size(tmp_path):
     with Image.open(out) as picture:
         assert picture.size == (32, 32) and picture.mode == "RGB"
         pixels = np.asarray(picture)
-    assert pixels[12, 12, 0] > pixels[12, 12, 2]  # the hot region is tinted red
-    assert pixels[28, 28, 0] == pixels[28, 28, 2]  # outside it the X-ray stays grey
+    assert pixels[12, 12, 0] > pixels[12, 12, 2]  # jet: the hot region is tinted red
+    assert pixels[28, 28, 2] > pixels[28, 28, 0]  # and the cold region blue
+    # Blended at 0.4: a pixel is 0.6 x the X-ray + 0.4 x the colour.
+    expected_blue = round(0.6 * image[28, 28] + 0.4 * jet(np.array(0.0))[2])
+    assert abs(int(pixels[28, 28, 2]) - expected_blue) <= 1
 
 
 def test_occlusion_fallback_without_torch(tmp_path, monkeypatch):
@@ -168,4 +172,67 @@ def test_occlusion_fallback_without_torch(tmp_path, monkeypatch):
     one = predictor.predict_one(images[0])
     heat = one["explanation"]["heatmap"]
     assert one["explanation"]["kind"] == "occlusion" and "Grad-CAM needs the PyTorch backend" in one["explanation"]["method"]
+    assert "16-pixel patches" in one["explanation"]["method"]
     assert heat.shape == images[0].shape and heat.min() >= 0.0 and heat.max() <= 1.0
+
+
+def test_predict_file_writes_the_csv_and_the_gradcam_png_next_to_the_image(setup, tmp_path):
+    models_dir, data_dir, images, _ = setup
+    _write_pngs(tmp_path / "in", images[:1])
+    source = tmp_path / "in" / "chest_0.png"
+    predictor = XrayPredictor(load_xray_model(models_dir), training_image_size(data_dir))
+    result = predictor.predict_file(source)
+    assert result["csv_path"] == tmp_path / "in" / "chest_0_xray_predictions.csv"
+    assert result["overlay_path"] == tmp_path / "in" / "chest_0_gradcam.png"
+    row = pd.read_csv(result["csv_path"]).iloc[0]
+    assert row["file"] == "chest_0.png" and row["prediction"] in predictor.class_names
+    assert abs(row["p_no_finding"] + row["p_finding_present"] - 1) < 1e-3
+    assert bool(row["trained_on_simulated_data"]) and row["disclaimer"] == DISCLAIMER
+    with Image.open(result["overlay_path"]) as overlay:
+        assert overlay.size == images[0].shape[::-1] and overlay.mode == "RGB"
+
+
+def test_grad_cam_on_a_small_dummy_model():
+    """Grad-CAM itself, on a tiny convolutional network: the map has the input's size, lies in [0, 1], and is
+    highest where the evidence for the explained class is."""
+    torch = pytest.importorskip("torch")
+    from torch import nn
+
+    from analytics.explainability.gradcam import grad_cam, supports_gradcam
+
+    class Tiny(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.conv = nn.Conv2d(1, 1, 3, padding=1, bias=False)
+            nn.init.dirac_(self.conv.weight)  # identity: the activation map is the image itself
+            self.head = nn.Linear(1, 2)
+            with torch.no_grad():
+                self.head.weight.copy_(torch.tensor([[-1.0], [1.0]]))
+                self.head.bias.zero_()
+
+        def gradcam_layers(self):
+            return [("conv", self.conv)]
+
+        def forward(self, x):
+            a = torch.relu(self.conv(x))
+            return self.head(a.mean(dim=(2, 3)))
+
+    class TinyAdapter:
+        backend, modality = "pytorch", "xray"
+
+        def load_model(self, weights):
+            return Tiny()
+
+        def to_input(self, X):
+            return torch.from_numpy(np.asarray(X, dtype=np.float32)).unsqueeze(1)
+
+    adapter = TinyAdapter()
+    assert supports_gradcam(adapter)
+    image = np.zeros((16, 16), dtype=np.float32)
+    image[3:7, 9:13] = 1.0  # one bright square: the only evidence for class 1
+    cam = grad_cam(adapter, {}, image, target_class=1)
+    heat = cam["heatmap"]
+    assert heat.shape == image.shape and heat.min() >= 0 and heat.max() == pytest.approx(1.0)
+    assert heat[3:7, 9:13].mean() > 0.9 and heat[12:, :4].max() < 0.1
+    assert cam["layer"] == "conv" and cam["target_class"] == 1
+    assert abs(cam["probabilities"].sum() - 1) < 1e-6
