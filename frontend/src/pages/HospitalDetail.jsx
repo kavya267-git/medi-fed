@@ -142,7 +142,11 @@ export function PrivacyBudget({ budget }) {
               <span className="text-ink">
                 ε {formatNumber(row.epsilon_spent, 2)} of {formatNumber(row.max_epsilon, row.max_epsilon % 1 ? 1 : 0)}
                 <span className="text-muted"> (δ {row.delta})</span>
-                {row.exhausted ? <Badge tone="alert" className="ml-2">Budget used up</Badge> : null}
+                {row.exhausted ? (
+                  <Badge tone="alert" className="ml-2">
+                    {row.epsilon_spent >= row.max_epsilon ? 'Budget used up' : 'No budget for another round'}
+                  </Badge>
+                ) : null}
               </span>
             </div>
             <div

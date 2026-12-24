@@ -32,6 +32,15 @@ def sanitize_data_summary(summary: Optional[dict]) -> Dict[str, dict]:
             }
         except (TypeError, ValueError):
             continue
+        privacy = entry.get("privacy")
+        if isinstance(privacy, dict):
+            # DP-SGD spending from the hospital's own accountant: three numbers, nothing else.
+            try:
+                eps, delta, rounds = float(privacy["epsilon_spent"]), float(privacy["delta"]), int(privacy["rounds_with_dp"])
+                if eps >= 0 and 0 < delta < 1 and rounds >= 0 and eps == eps:
+                    clean[modality]["privacy"] = {"epsilon_spent": eps, "delta": delta, "rounds_with_dp": rounds}
+            except (KeyError, TypeError, ValueError):
+                pass
     return clean
 
 

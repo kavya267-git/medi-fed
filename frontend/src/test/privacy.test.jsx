@@ -23,6 +23,15 @@ describe('privacy budget', () => {
     expect(screen.getByText('Budget used up')).toBeInTheDocument()
   })
 
+  it('says when a hospital stopped below the cap because one more round would pass it', () => {
+    render(
+      <PrivacyBudget
+        budget={{ budgets: [{ modality: 'ehr', epsilon_spent: 8.9, max_epsilon: 10, delta: 1e-5, used_share: 0.89, rounds_with_dp: 3, exhausted: true, refused_last_round: true }] }}
+      />,
+    )
+    expect(screen.getByText('No budget for another round')).toBeInTheDocument()
+  })
+
   it('says when no DP-SGD round has run yet', () => {
     render(<PrivacyBudget budget={{ budgets: [] }} />)
     expect(screen.getByText('No DP-SGD round yet')).toBeInTheDocument()

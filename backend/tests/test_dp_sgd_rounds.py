@@ -72,6 +72,33 @@ def test_hospitals_refuse_rounds_once_the_budget_would_be_exceeded(ctx):
     assert not ctx.coordinator.updates(refused["id"])
     # Nothing was trained or sent, so nothing more was spent.
     assert ctx.privacy.budget("hospital_a")["budgets"][0]["epsilon_spent"] == pytest.approx(spent)
+    # The dashboard says so: a hospital that refused cannot take part any more, though it is below the cap.
+    for entry in ctx.privacy.budget()["budgets"]:
+        if (entry["hospital_id"], "ehr") in {(p["hospital_id"], "ehr") for p in reported}:
+            assert entry["refused_last_round"] is True and entry["exhausted"] is True
+
+
+def test_the_budget_shown_is_the_hospitals_own_after_a_coordinator_reset(settings, tmp_path):
+    """The accountant lives at the hospital. A fresh coordinator database must still show what it has spent."""
+    from app.services.context import bootstrap, build_context
+
+    def fresh(name):
+        ctx = build_context(settings.model_copy(update={
+            "database_url": f"sqlite:///{(tmp_path / name).as_posix()}", "model_storage_path": tmp_path / f"m-{name}"}))
+        bootstrap(ctx)
+        return ctx
+
+    first = fresh("one.db")
+    run_round(first, "ehr", dp=_dp(), local_epochs=1)
+    spent = {b["hospital_id"]: b["epsilon_spent"] for b in first.privacy.budget()["budgets"]}
+    assert len(spent) == 4
+    second = fresh("two.db")  # same hospital folders, empty coordinator records
+    assert second.privacy.budget()["budgets"] == []
+    run_round(second, "ehr", dp=_dp(max_epsilon=min(spent.values()) * 1.01), local_epochs=1)  # every hospital declines
+    shown = {b["hospital_id"]: b for b in second.privacy.budget()["budgets"]}
+    assert set(shown) == set(spent)
+    for hospital_id, entry in shown.items():
+        assert entry["epsilon_spent"] == pytest.approx(spent[hospital_id]) and entry["source"] == "hospital accountant"
 
 
 def test_privacy_budget_api_is_scoped(client, admin):

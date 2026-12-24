@@ -144,11 +144,63 @@ class PrivacyService:
                 "last_round_id": update["round_id"],
                 "reported_at": update["received_at"],
             }
+        from app.services.views import sanitize_data_summary  # here: views imports the app context
+
+        # The hospital's own accountant, sent with its data summary when it joins a round: newer than the last
+        # update when the hospital declined, or when this coordinator's records are older than the hospital's.
+        hospitals = self.db.fetch_all(
+            "SELECT id, data_summary FROM hospitals" + (" WHERE id = :h" if hospital_id else ""), params
+        )
+        for hospital in hospitals:
+            for modality, entry in (sanitize_data_summary(hospital["data_summary"]) or {}).items():
+                privacy = entry.get("privacy")
+                if not privacy:
+                    continue
+                key = (hospital["id"], modality)
+                known = latest.get(key)
+                if known is None or (known.get("rounds_with_dp") or 0) < privacy["rounds_with_dp"]:
+                    latest[key] = {
+                        **(known or {"hospital_id": hospital["id"], "modality": modality, "last_round_id": None,
+                                     "reported_at": None, "max_epsilon": self._max_epsilon(modality)}),
+                        "epsilon_spent": privacy["epsilon_spent"],
+                        "delta": privacy["delta"],
+                        "rounds_with_dp": privacy["rounds_with_dp"],
+                        "source": "hospital accountant",
+                    }
+        refused = self._refused(hospital_id)
         budgets: List[Dict[str, Any]] = []
-        for entry in latest.values():
+        for key, entry in latest.items():
             spent, cap = entry["epsilon_spent"], entry["max_epsilon"]
+            entry.setdefault("source", "last update")
             entry["used_share"] = None if not cap or spent is None else round(min(spent / cap, 1.0), 4)
-            entry["exhausted"] = bool(cap and spent is not None and spent >= cap)
+            # A hospital refuses a round that would take it past the cap, so it can stop below the cap: what
+            # matters is whether it can still take part, not only whether the cap is reached.
+            entry["refused_last_round"] = key in refused
+            entry["exhausted"] = bool((cap and spent is not None and spent >= cap) or key in refused)
             budgets.append(entry)
         budgets.sort(key=lambda b: (b["hospital_id"], b["modality"]))
         return {"hospital_id": hospital_id, "mechanism": DP_SGD, "budgets": budgets}
+
+    def _max_epsilon(self, modality: str) -> float:
+        """The cap of the latest DP-SGD round of this modality (the hospitals' default when there is none)."""
+        rows = self.db.fetch_all(
+            "SELECT config FROM fl_rounds WHERE modality = :m ORDER BY started_at DESC", {"m": modality}
+        )
+        for row in rows:
+            dp = (row["config"] or {}).get("differential_privacy") or {}
+            if dp.get("enabled") and dp.get("mechanism", "update") == "dp-sgd":
+                return float(dp.get("max_epsilon", 10.0))
+        return 10.0
+
+    def _refused(self, hospital_id: Optional[str]) -> set:
+        """(hospital, modality) pairs whose most recent round invitation ended in a privacy-budget refusal."""
+        rows = self.db.fetch_all(
+            "SELECT p.hospital_id, r.modality, p.error FROM fl_participants p JOIN fl_rounds r ON r.id = p.round_id "
+            + ("WHERE p.hospital_id = :h " if hospital_id else "")
+            + "ORDER BY r.started_at",
+            {"h": hospital_id} if hospital_id else {},
+        )
+        last: Dict[tuple, Optional[str]] = {}
+        for row in rows:
+            last[(row["hospital_id"], row["modality"])] = row["error"] or ""
+        return {key for key, error in last.items() if error.startswith("declined: privacy budget exhausted")}

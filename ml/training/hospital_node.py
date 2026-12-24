@@ -100,8 +100,17 @@ class HospitalNode:
 
     # ------------------------------------------------------------- metadata
     def data_summary(self) -> dict:
-        """Counts and provenance only."""
-        return local_data_summary(self.data_dir)
+        """Counts and provenance only, plus, per modality, the privacy this hospital has spent under DP-SGD
+        (epsilon, delta, rounds: aggregates of its own accountant), so the coordinator shows the hospital's real
+        budget even when its own records are older or were reset."""
+        summary = local_data_summary(self.data_dir)
+        for modality, entry in summary.items():
+            path = self.privacy_dir / f"{modality}.json"
+            if path.exists():
+                report = self.accountant(modality).report()
+                entry["privacy"] = {"epsilon_spent": report["epsilon"], "delta": report["delta"],
+                                    "rounds_with_dp": report["rounds"]}
+        return summary
 
     # ---------------------------------------------------------------- round
     def join(self, round_id: str) -> dict:
