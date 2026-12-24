@@ -168,11 +168,15 @@ def test_mlp_per_record_gradients_are_exact_and_clipped(hospital):
 
 @pytest.mark.parametrize("backend", ["numpy-reference", "pytorch"])
 def test_dp_sgd_training_learns_and_reports_clipping(hospital, backend):
+    import importlib.util
+
     from ml.common.types import TrainConfig
-    from ml.registry import get_adapter, resolve_backend
+    from ml.registry import get_adapter
     from ml.training.local_trainer import train_on_local_data
 
-    if backend == "pytorch" and resolve_backend("diabetes") != "pytorch":
+    # Check for PyTorch itself, not resolve_backend(): the backend tests set ML_BACKEND=numpy-reference for the
+    # whole session, which skipped this test in a full run even with PyTorch installed.
+    if backend == "pytorch" and importlib.util.find_spec("torch") is None:
         pytest.skip("PyTorch is not installed")
     adapter = get_adapter("diabetes", backend)
     out = train_on_local_data(hospital, "diabetes", adapter.init_weights(0), TrainConfig(6, 32, 0.003, 0), backend,
