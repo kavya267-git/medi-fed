@@ -607,15 +607,20 @@ RUNNERS = {"local": run_local, "fedavg": run_fedavg, "centralised": run_centrali
 
 
 def run_method(method: str, settings: dict, partition: Partition, seed: int) -> List[dict]:
-    """Run one method, with the model named in ``settings["model"]`` if it is not the platform's default."""
+    """Run one method, with the model named in ``settings["model"]`` if it is not the platform's default.
+
+    The ECG experiments other than 1f were run with the plain CNN-BiLSTM, the platform's ECG model until it
+    became CNN-BiLSTM+RR; their configs name it so that they still train the model they report.
+    """
     architecture = (settings.get("model") or {}).get("architecture")
     if not architecture:
         return RUNNERS[method](settings, partition, seed)
-    if architecture != "CNN-BiLSTM+RR" or partition.modality != "ecg":
-        raise ValueError(f"Unknown experiment model '{architecture}' for {partition.modality}")
-    from ml.ecg.cnn_bilstm import CNNBiLSTMRRAdapter
+    from ml.ecg.cnn_bilstm import CNNBiLSTMAdapter, CNNBiLSTMRRAdapter
 
-    with adapter_override("ecg", CNNBiLSTMRRAdapter()):
+    adapters = {"CNN-BiLSTM": CNNBiLSTMAdapter, "CNN-BiLSTM+RR": CNNBiLSTMRRAdapter}
+    if architecture not in adapters or partition.modality != "ecg":
+        raise ValueError(f"Unknown experiment model '{architecture}' for {partition.modality}")
+    with adapter_override("ecg", adapters[architecture]()):
         return RUNNERS[method](settings, partition, seed)
 
 
