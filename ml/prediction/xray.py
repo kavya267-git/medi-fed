@@ -45,6 +45,11 @@ FINDING = 1
 OCCLUSION_PATCH = 16
 #: Heat-map overlay: opacity of the jet colour map over the X-ray.
 OVERLAY_ALPHA = 0.4
+#: Said with the method when the heat map is all zero, so a plain blue overlay is not read as "looked everywhere".
+EMPTY_HEATMAP_NOTE = (
+    "the heat map is empty: no region raised the model's score for this answer, so the model's output hardly "
+    "depends on this image"
+)
 
 PathLike = Union[str, Path]
 
@@ -243,6 +248,8 @@ class XrayPredictor:
             cam = grad_cam(self.model.adapter, self.model.weights, image, target_class=cls)
             heatmap = np.clip(np.asarray(cam["heatmap"], dtype=np.float64), 0.0, 1.0)
             method = f"{GRADCAM_METHOD} (layer {cam['layer']}, {cam['layer_resolution'][0]}x{cam['layer_resolution'][1]} map)"
+            if not heatmap.any():
+                method += f"; {EMPTY_HEATMAP_NOTE}"
             return {"heatmap": heatmap, "method": method, "kind": "Grad-CAM"}
         height, width = image.shape
         patch = max(2, min(OCCLUSION_PATCH, min(height, width) // 2))
@@ -257,6 +264,8 @@ class XrayPredictor:
             f"{OCCLUSION_METHOD}; {patch}-pixel patches every {stride} pixels. Grad-CAM needs the PyTorch backend, "
             "which this computer is not using."
         )
+        if not heatmap.any():
+            method += f"; {EMPTY_HEATMAP_NOTE}"
         return {"heatmap": heatmap, "method": method, "kind": "occlusion"}
 
     def predict_one(self, image: np.ndarray) -> dict:

@@ -192,6 +192,23 @@ def test_predict_file_writes_the_csv_and_the_gradcam_png_next_to_the_image(setup
         assert overlay.size == images[0].shape[::-1] and overlay.mode == "RGB"
 
 
+def test_an_empty_heat_map_is_said_to_be_empty(setup, monkeypatch):
+    """A model whose output ignores the image gives an all-zero map: the method says so instead of showing a plain
+    blue overlay as if it were a result (seen on a real radiograph with a weak federated model)."""
+    import ml.prediction.xray as xray
+
+    models_dir, data_dir, images, _ = setup
+    predictor = XrayPredictor(load_xray_model(models_dir), training_image_size(data_dir))
+    blank = np.zeros(images[0].shape)
+    monkeypatch.setattr(xray, "grad_cam", lambda *a, **k: {"heatmap": blank, "layer": "x", "layer_resolution": [8, 8]})
+    monkeypatch.setattr(xray, "occlusion_image", lambda *a, **k: {"importance": blank})
+    explanation = predictor.explain(images[0], 1)
+    assert not explanation["heatmap"].any() and xray.EMPTY_HEATMAP_NOTE in explanation["method"]
+    monkeypatch.undo()
+    real = predictor.explain(images[0], predictor.predict(images[0])[0]["class_index"])
+    assert (xray.EMPTY_HEATMAP_NOTE in real["method"]) == (not real["heatmap"].any())
+
+
 def test_grad_cam_on_a_small_dummy_model():
     """Grad-CAM itself, on a tiny convolutional network: the map has the input's size, lies in [0, 1], and is
     highest where the evidence for the explained class is."""
