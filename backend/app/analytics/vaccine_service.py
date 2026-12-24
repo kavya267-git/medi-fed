@@ -9,6 +9,7 @@ forecast run is stored.
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any, Dict, Optional
 
 from analytics.vaccine_planning import DEFAULT_WEEKS, MAX_WEEKS, MIN_WEEKS, VaccineSettings, build_plan
@@ -89,6 +90,7 @@ class VaccineService:
             return {**base, "available": False, "reason": "The forecast is still being computed. The plan appears when it is ready."}
 
         forecasts, observed, zscores, excluded = {}, {}, {}, {}
+        last = date.fromisoformat(str(run["data_through"])[:10])
         for disease_id in diseases:
             if disease and disease_id != disease:
                 continue
@@ -100,7 +102,11 @@ class VaccineService:
                 key = f"{disease_id}:{rid}"
                 points = run["forecasts"].get(key)
                 if points:
-                    forecasts[key] = points
+                    # Stored ensemble points carry no date: week h starts h weeks after the last observed week.
+                    forecasts[key] = [
+                        {**p, "week_start": p.get("week_start") or (last + timedelta(days=7 * (i + 1))).isoformat()}
+                        for i, p in enumerate(points)
+                    ]
                 else:
                     excluded[key] = run.get("excluded", {}).get(key, "no forecast")
                 observed[key] = series["counts"].get(rid, [])

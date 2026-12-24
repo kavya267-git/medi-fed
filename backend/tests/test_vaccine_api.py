@@ -1,5 +1,7 @@
 """Vaccine planning API: the plan from the stored forecast, filters, settings (administrators) and roles."""
 
+from datetime import date, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -32,8 +34,12 @@ def test_plan_follows_the_formula_and_ranks_by_priority(app_client):
     assert plan["available"] is True and plan["weeks"] == 4
     assert plan["items"], "every region and disease with a forecast is planned"
     s = plan["settings"]
+    first_week = (date.fromisoformat(plan["forecast"]["data_through"][:10]) + timedelta(days=7)).isoformat()
     for item in plan["items"]:
         assert len(item["weeks"]) == 4
+        # Each week is dated, starting the week after the last observed one (regression: it was always null).
+        assert item["weeks"][0]["week_start"] == first_week
+        assert [w["week_start"] for w in item["weeks"]] == sorted({w["week_start"] for w in item["weeks"]})
         expected = item["forecasted_cases"] * item["case_to_susceptible"] * s["coverage_target"] * s["doses_per_person"] * s["wastage_factor"]
         assert item["doses_needed"] == pytest.approx(max(expected, 0), rel=1e-3, abs=0.05) or item["forecasted_cases"] < 0
         assert item["total_requirement"] == pytest.approx(item["doses_needed"] * (1 + s["buffer_stock_weeks"] / 4), rel=1e-3, abs=0.05)
