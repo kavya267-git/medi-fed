@@ -28,7 +28,7 @@ This is a planning estimate under assumed ratios, not an epidemiological model o
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, Optional, Sequence
 
 PLANNING_LABEL = "Planning estimate"
 ASSUMED_LABEL = "Assumed ratio, replace with a local figure"

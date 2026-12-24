@@ -1,5 +1,8 @@
-import json, sys
-import numpy as np, matplotlib
+import json
+
+import matplotlib
+import numpy as np
+
 matplotlib.use('Agg'); import matplotlib.pyplot as plt
 C = {'own': '#2a78d6', 'glob': '#eb6834', 'central': '#1baf7a'}
 LAB = {'own': "Hospital's own model", 'glob': 'Global FedAvg model', 'central': 'Pooled (not allowed in practice)'}
@@ -32,6 +35,7 @@ def fig(panels, title, path):
 W = O = 'docs/results/'
 full = [('ECG (simulated)', W+'ecg.json'), ('EHR (simulated)', W+'ehr.json'), ('Diabetes (real PIMA)', W+'diabetes.json')]
 import os
+
 if os.path.exists(W+'xray.json'): full.insert(2, ('X-ray (simulated, 1 seed)', W+'xray.json'))
 fig(full, 'Global model vs each hospital\'s own model - normal-sized hospitals', O+'1_global_vs_own_normal.png')
 fig([('ECG, 60 records each', W+'ecg_small.json'), ('EHR, 60 records each', W+'ehr_small.json'), ('Diabetes, 40 records each', W+'diabetes_small.json')],

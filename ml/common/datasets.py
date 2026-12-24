@@ -25,8 +25,8 @@ import numpy as np
 import pandas as pd
 
 from ml.common.tabular import is_tabular, tabular_schema
-from ml.ecg.preprocess import ECG_BEAT_LENGTH, ECG_INPUT_LENGTH, ecg_input
 from ml.common.types import MODALITIES, ArrayDataset
+from ml.ecg.preprocess import ECG_BEAT_LENGTH, ECG_INPUT_LENGTH, ecg_input
 
 SPLITS = ("train", "val")
 

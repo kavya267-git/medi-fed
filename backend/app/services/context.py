@@ -16,9 +16,9 @@ from app.analytics.ensemble_service import EnsembleService
 from app.analytics.explainability_service import ExplainabilityService
 from app.analytics.forecast_service import ForecastService
 from app.analytics.planning_service import PlanningService
-from app.analytics.vaccine_service import VaccineService
 from app.analytics.situation_service import SituationService
 from app.analytics.surveillance_service import SurveillanceService
+from app.analytics.vaccine_service import VaccineService
 from app.config import Settings
 from app.database import Database
 from app.federated.coordinator import Coordinator

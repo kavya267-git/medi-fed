@@ -42,8 +42,8 @@ from ml.common.real_data import (  # noqa: E402
     prepare_chestxray14,
     prepare_diabetes_csv,
     prepare_ecg_heartbeat_csv,
-    prepare_mitdb_records,
     prepare_ehr_csv,
+    prepare_mitdb_records,
     prepare_pima,
 )
 

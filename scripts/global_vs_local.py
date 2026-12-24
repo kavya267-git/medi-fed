@@ -4,15 +4,20 @@ Usage (repo root): OMP_NUM_THREADS=1 python scripts/global_vs_local.py MODALITY 
 CAP keeps only CAP training records per hospital (the small-hospital test).
 Diabetes reads the real PIMA split from /tmp/pimatest (scripts/prepare_real_data.py diabetes --pima).
 """
-import json, sys, time, shutil
+import json
+import shutil
+import sys
+import time
 from pathlib import Path
+
 import numpy as np
+
 sys.path.insert(0, '.'); sys.path.insert(0, 'backend')
-from ml.registry import get_adapter
-from ml.common.types import TrainConfig
-from ml.training.local_trainer import train_on_local_data, load_training_splits
-from ml.simulation.hospitals import SIMULATED_HOSPITALS, generate_hospital_data
 from app.federated.fedavg import ClientUpdate, federated_average
+from ml.common.types import TrainConfig
+from ml.registry import get_adapter
+from ml.simulation.hospitals import SIMULATED_HOSPITALS, generate_hospital_data
+from ml.training.local_trainer import load_training_splits, train_on_local_data
 
 modality, rounds, seeds, out = sys.argv[1], int(sys.argv[2]), [int(s) for s in sys.argv[3].split(',')], sys.argv[4]
 ad = get_adapter(modality, 'pytorch')

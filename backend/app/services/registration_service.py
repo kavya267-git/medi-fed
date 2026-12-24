@@ -196,7 +196,7 @@ class RegistrationService:
         try:
             lat, lon = float(lat), float(lon)
         except (TypeError, ValueError):
-            raise ValidationFailed("Give both latitude and longitude for the hospital's location, or leave both empty.")
+            raise ValidationFailed("Give both latitude and longitude for the hospital's location, or leave both empty.") from None
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             raise ValidationFailed("The location is not a valid latitude and longitude.")
         region = self.db.fetch_one("SELECT centroid_lat, centroid_lon FROM regions WHERE region_id = :r", {"r": region_id})

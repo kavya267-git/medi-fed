@@ -13,8 +13,8 @@ from ml.prediction.local import DISCLAIMER, PredictionUnavailable
 from ml.prediction.xray import (
     XrayPredictor,
     describe_summary,
-    load_xray_model,
     jet,
+    load_xray_model,
     overlay_png,
     read_image,
     read_images,

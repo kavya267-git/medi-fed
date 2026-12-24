@@ -160,7 +160,7 @@ def test_simulated_gaps_are_imputed_from_the_training_split_and_reported_as_coun
 
 
 def test_node_token_is_only_sent_over_https_or_the_local_network(monkeypatch):
-    from ml.training.http_transport import InsecureServerError, HttpTransport, check_server_url, is_local_address
+    from ml.training.http_transport import HttpTransport, InsecureServerError, check_server_url, is_local_address
 
     monkeypatch.delenv("MEDIFED_ALLOW_INSECURE_HTTP", raising=False)
     assert check_server_url("https://medifed.example.org/") == "https://medifed.example.org"

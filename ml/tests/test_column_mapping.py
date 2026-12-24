@@ -232,6 +232,7 @@ def test_impossible_zeros_are_detected_in_diabetes_exports():
 def test_empty_outcome_column_gives_a_clear_message(tmp_path):
     import pandas as pd
     import pytest
+
     from ml.common.column_mapping import import_export, suggest_mapping
 
     frame = pd.DataFrame({
