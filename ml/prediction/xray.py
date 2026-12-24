@@ -98,7 +98,7 @@ def training_image_size(data_dir: Optional[PathLike]) -> Tuple[int, int]:
         train = Path(data_dir) / MODALITY / "train.npz"
         if train.exists():
             try:
-                with np.load(train) as z:
+                with np.load(train, allow_pickle=False) as z:
                     key = "images" if "images" in z else z.files[0]
                     shape = z[key].shape
                 if len(shape) >= 3:

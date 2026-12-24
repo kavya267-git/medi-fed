@@ -37,7 +37,7 @@ def shrink(src, seed):
         if (d / 'train.csv').exists():
             df = pd.read_csv(d / 'train.csv'); df.iloc[np.sort(rng.permutation(len(df))[:CAP])].to_csv(d / 'train.csv', index=False)
         else:
-            z = dict(np.load(d / 'train.npz', allow_pickle=True)); n = len(next(iter(z.values())))
+            z = dict(np.load(d / 'train.npz', allow_pickle=False)); n = len(next(iter(z.values())))
             idx = np.sort(rng.permutation(n)[:CAP])
             np.savez(d / 'train.npz', **{k: (v[idx] if len(v) == n else v) for k, v in z.items()})
         m = json.load(open(d / 'manifest.json')); m['splits']['train'] = min(CAP, m['splits']['train'])
@@ -75,7 +75,7 @@ def pooled(root):
         if (hs[0] / modality / f'{split}.csv').exists():
             pd.concat([pd.read_csv(h / modality / f'{split}.csv') for h in hs]).to_csv(dst / f'{split}.csv', index=False)
         else:
-            zs = [dict(np.load(h / modality / f'{split}.npz', allow_pickle=True)) for h in hs]
+            zs = [dict(np.load(h / modality / f'{split}.npz', allow_pickle=False)) for h in hs]
             np.savez(dst / f'{split}.npz', **{k: np.concatenate([z[k] for z in zs]) for k in zs[0]})
     m = json.load(open(hs[0] / modality / 'manifest.json'))
     m['splits'] = {'train': sum(json.load(open(h / modality / 'manifest.json'))['splits']['train'] for h in hs),

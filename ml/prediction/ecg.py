@@ -107,7 +107,7 @@ def read_beats(path: Path) -> tuple:
     suffix = path.suffix.lower()
     labels, rr = None, None
     if suffix == ".npz":
-        with np.load(path) as z:
+        with np.load(path, allow_pickle=False) as z:
             if "signals" not in z:
                 raise ValueError(f"{path.name} has no 'signals' array")
             X = np.asarray(z["signals"], dtype=np.float64)
@@ -115,7 +115,7 @@ def read_beats(path: Path) -> tuple:
             rr = np.asarray(z["rr"], dtype=np.float64) if "rr" in z else None
     else:
         if suffix == ".npy":
-            X = np.load(path)
+            X = np.load(path, allow_pickle=False)
         else:
             frame = pd.read_csv(path, header=None)
             if frame.shape[0] and (not _numeric(frame.iloc[0]) or _column_numbers(frame.iloc[0])):
