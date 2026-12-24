@@ -424,13 +424,15 @@ export default function FederatedLearning() {
           }}
           options={MODALITY_ORDER.map((m) => ({ value: m, label: MODALITIES[m].label }))}
         />
-        <p className="text-sm text-muted">
-          {activeRound
-            ? `Round ${activeRound.id} is running. A new ${MODALITIES[modality].label} round can start when it finishes.`
-            : canManage
-              ? `${MODALITIES[modality].name}: target architecture ${MODALITIES[modality].target}.`
-              : 'Your role can follow rounds but not start them.'}
-        </p>
+        {state.error?.kind === 'forbidden' ? null : (
+          <p className="text-sm text-muted">
+            {activeRound
+              ? `Round ${activeRound.id} is running. A new ${MODALITIES[modality].label} round can start when it finishes.`
+              : canManage
+                ? `${MODALITIES[modality].name}: target architecture ${MODALITIES[modality].target}.`
+                : 'Your role can follow rounds but not start them.'}
+          </p>
+        )}
       </div>
 
       <AsyncView state={state} what="federated rounds">
