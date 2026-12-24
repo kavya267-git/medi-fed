@@ -71,6 +71,20 @@ describe('Vaccine Planning page', () => {
     expect(screen.queryByRole('button', { name: 'Save parameters' })).not.toBeInTheDocument()
     expect(screen.getByText('Coverage target: 80%')).toBeInTheDocument()
     expect(screen.getByText('SIMULATED / DEMONSTRATION DATA')).toBeInTheDocument()
+    expect(screen.getByText('Default: assumed values, replace with local figures.')).toBeInTheDocument()
+    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument()
+  })
+
+  it('names who set the parameters, and never shows an undefined name', async () => {
+    auth.user = { role: 'coordinator', email: 'coordinator@fl-healthcare.demo' }
+    api.vaccinePlan.mockResolvedValue({ ...plan, settings: { ...settings, is_default: false, updated_by: 'admin@fl-healthcare.demo' } })
+    const { unmount } = render(<VaccinePlanning />)
+    expect(await screen.findByText(/Set by admin@fl-healthcare\.demo/)).toBeInTheDocument()
+    unmount()
+    api.vaccinePlan.mockResolvedValue({ ...plan, settings: { ...settings, is_default: false } })
+    render(<VaccinePlanning />)
+    expect(await screen.findByText('Default: assumed values, replace with local figures.')).toBeInTheDocument()
+    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument()
   })
 
   it('lets an administrator change the planning parameters', async () => {

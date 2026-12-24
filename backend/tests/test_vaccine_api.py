@@ -43,6 +43,9 @@ def test_plan_follows_the_formula_and_ranks_by_priority(app_client):
     assert plan["highest_priority"]["rank"] == 1
     assert plan["totals"]["total_requirement"] == pytest.approx(sum(i["total_requirement"] for i in plan["items"]), abs=0.5)
     assert plan["data_status"]["simulated"] is True and plan["label"] == "Planning estimate"
+    # The parameters keep who set them (regression: the plan's numbers used to replace them).
+    assert plan["settings"]["is_default"] is True and plan["settings"]["updated_by"] is None
+    assert plan["settings"]["label"] == "Assumed values, replace with local figures"
 
 
 def test_filters_by_disease_region_and_weeks(app_client):
@@ -64,7 +67,9 @@ def test_settings_change_the_plan_and_are_audited(app_client):
                             headers=admin).json()
     assert saved["doses_per_person"] == 1 and saved["case_to_susceptible"]["dengue"] == 2 and saved["is_default"] is False
     assert saved["coverage_target"] == 0.8  # fields left out keep their value
-    after = app_client.get("/api/vaccine/plan", headers=admin).json()["totals"]["doses_needed"]
+    replanned = app_client.get("/api/vaccine/plan", headers=admin).json()
+    after = replanned["totals"]["doses_needed"]
+    assert replanned["settings"]["updated_by"] == "admin@fl-healthcare.demo" and replanned["settings"]["is_default"] is False
     assert after < before
     audit = app_client.get("/api/audit", params={"action": "VACCINE_SETTINGS_CHANGED"}, headers=admin).json()
     rows = audit["items"] if isinstance(audit, dict) else audit

@@ -210,8 +210,8 @@ export default function VaccinePlanning() {
                 <CardHeader
                   title="Planning parameters"
                   description={
-                    plan.settings.is_default
-                      ? 'Assumed values, replace with local figures.'
+                    plan.settings.is_default || !plan.settings.updated_by
+                      ? 'Default: assumed values, replace with local figures.'
                       : `Set by ${plan.settings.updated_by}${plan.settings.updated_at ? `, ${formatDateTime(plan.settings.updated_at)}` : ''}.`
                   }
                 />

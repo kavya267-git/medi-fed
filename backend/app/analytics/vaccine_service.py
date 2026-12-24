@@ -109,6 +109,8 @@ class VaccineService:
         return {
             **base,
             **plan,
+            # The stored row (is_default, updated_by, label), not the plan's bare numbers.
+            "settings": settings_row,
             "available": True,
             "forecast": {"run_id": run.get("run_id"), "data_through": run["data_through"], "computed_at": run.get("computed_at"),
                          "level": run.get("level")},
