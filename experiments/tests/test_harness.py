@@ -97,6 +97,32 @@ def test_metric_row_reports_predicted_class_shares():
     assert [row[f"predicted_{c}"] for c in "NSVF"] == [0.5, 0.1, 0.4, 0.0]
 
 
+def test_a_config_trains_the_ecg_model_it_names(monkeypatch):
+    from types import SimpleNamespace
+
+    seen = []
+    monkeypatch.setitem(harness.RUNNERS, "fedavg", lambda s, p, seed: seen.append(harness.get_adapter("ecg").architecture))
+    ecg = SimpleNamespace(modality="ecg")
+    for architecture in ("CNN-BiLSTM", "CNN-BiLSTM+RR"):
+        harness.run_method("fedavg", {"model": {"architecture": architecture}}, ecg, 0)
+    assert seen == ["CNN-BiLSTM", "CNN-BiLSTM+RR"]
+    with pytest.raises(ValueError):
+        harness.run_method("fedavg", {"model": {"architecture": "ResNet"}}, ecg, 0)
+
+
+def test_every_ecg_config_names_its_model():
+    """The platform's ECG model changed once (to CNN-BiLSTM+RR); configs must not follow such a change silently."""
+    import yaml
+
+    configs = sorted((harness.ROOT / "experiments" / "configs").glob("*.yaml"))
+    ecg = {p.stem: yaml.safe_load(p.read_text(encoding="utf-8")) for p in configs}
+    ecg = {name: c for name, c in ecg.items() if (c.get("dataset") or {}).get("modality") == "ecg"}
+    assert len(ecg) >= 12
+    assert {name: (c.get("model") or {}).get("architecture") for name, c in ecg.items()} == {
+        name: "CNN-BiLSTM+RR" if name == "mitdb_patientwise_rr" else "CNN-BiLSTM" for name in ecg
+    }
+
+
 def test_rr_features_are_relative_to_the_record_mean():
     from experiments.mitdb import rr_features
 
