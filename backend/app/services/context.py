@@ -31,10 +31,10 @@ from app.services.model_registry import ModelRegistry
 from app.services.privacy_service import PrivacyService
 from app.services.registration_service import RegistrationService
 from app.utils.errors import UnavailableError
-from ml.common.datasets import local_data_summary
 from ml.common.types import MODALITIES
 from ml.registry import TARGET_ARCHITECTURES, configured_backend, get_adapter, torch_available
 from ml.simulation.hospitals import SIMULATED_HOSPITALS, generate_hospital_data
+from ml.training.hospital_node import HospitalNode
 
 logger = logging.getLogger("fl.bootstrap")
 
@@ -178,7 +178,8 @@ def bootstrap(ctx: AppContext) -> None:
                 generate_hospital_data(
                     settings.hospital_data_root, hospital, seed=settings.seed, scale=settings.simulation_scale
                 )
-            summary = local_data_summary(hospital_dir)
+            # What this hospital's node sends when it joins a round: counts, and the privacy it has spent.
+            summary = HospitalNode(hospital.hospital_id, hospital_dir, None).data_summary()
             modalities = sorted(summary) if summary else []
             simulated = all(entry["simulated"] for entry in summary.values()) if summary else settings.demo_mode
         else:

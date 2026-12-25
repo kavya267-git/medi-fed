@@ -30,7 +30,8 @@ def test_clip_norm_is_updated_from_noised_bits_and_used_by_the_next_round(ctx):
 
 
 def test_fixed_rounds_do_not_adapt(ctx):
-    finished = run_round(ctx, "ehr", dp=DPConfig(enabled=True, clip_norm=0.5, noise_multiplier=0.01))
+    finished = run_round(ctx, "ehr", dp=DPConfig(enabled=True, clip_norm=0.5, noise_multiplier=0.01, mechanism="update"))
+    assert finished["status"] == "COMPLETED"
     assert "next_clip_norm" not in finished["config"]["differential_privacy"]
 
 

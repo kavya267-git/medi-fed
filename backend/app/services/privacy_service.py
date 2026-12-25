@@ -16,7 +16,9 @@ DP_SGD_ASSUMPTIONS = [
     "Each hospital keeps its own RDP accountant (orders 2-256) on its own computer and reports only the resulting "
     "epsilon for its target delta; RDP is converted with Balle et al. (2020), Theorem 21.",
     "Batch-normalisation statistics are frozen during DP-SGD; class weighting and the TabNet sparsity term are off.",
-    "A hospital refuses a round that would take it past max_epsilon for that modality.",
+    "A hospital refuses a round that would take it past max_epsilon for that modality. The coordinator does the "
+    "same calculation from the hospital's reported accountant state and does not invite such a hospital; a round "
+    "left with too few hospitals is refused before anyone trains.",
     "A round run without DP has no formal bound, so the cumulative figure only holds if every round used DP.",
 ]
 

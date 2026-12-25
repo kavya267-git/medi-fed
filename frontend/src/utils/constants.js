@@ -65,6 +65,8 @@ export const AUDIT_ACTION_LABELS = {
   HOSPITAL_DROPPED: 'Hospital dropped from round',
   HOSPITAL_PARTICIPATION_CHANGED: 'Hospital participation changed',
   HOSPITAL_DECLINED_ROUND: 'Hospital declined a round',
+  HOSPITAL_NOT_INVITED_PRIVACY_BUDGET: 'Hospital not invited (privacy budget)',
+  FL_ROUND_REFUSED_PRIVACY_BUDGET: 'Round refused (privacy budget)',
   ALERT_CREATED: 'Alert created',
   ALERT_ACKNOWLEDGED: 'Alert acknowledged',
   ALERT_OUTCOME_RECORDED: 'Alert outcome recorded',

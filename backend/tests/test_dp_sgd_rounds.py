@@ -1,10 +1,11 @@
 """DP-SGD in federated rounds: each hospital trains with per-record clipping and noise, tracks its own budget and
-refuses rounds once its max_epsilon would be exceeded."""
+refuses rounds once its max_epsilon would be exceeded; the coordinator does not invite a hospital that would."""
 
 import pytest
 
 from analytics.privacy.dp import DPConfig
 from app.federated import coordinator as rounds
+from app.utils.errors import ConflictError
 from backend_test_helpers import login, run_round
 
 DP_SGD = "DP-SGD (RDP accountant)"
@@ -58,28 +59,85 @@ def test_three_dp_rounds_converge_and_the_budget_is_tracked(ctx):
     assert participant["local_metrics"]["privacy"]["epsilon_spent"] == pytest.approx(entry["epsilon_spent"])
 
 
-def test_hospitals_refuse_rounds_once_the_budget_would_be_exceeded(ctx):
+def _spent(ctx):
+    return {b["hospital_id"]: b["epsilon_spent"] for b in ctx.privacy.budget()["budgets"]}
+
+
+def _audit(ctx, action):
+    return ctx.db.fetch_all("SELECT * FROM audit_logs WHERE action = :a ORDER BY id", {"a": action})
+
+
+def test_a_round_that_would_exceed_every_budget_is_refused_before_anyone_trains(ctx):
     first = run_round(ctx, "ehr", dp=_dp())
-    spent = ctx.privacy.budget("hospital_a")["budgets"][0]["epsilon_spent"]
-    assert first["status"] == rounds.COMPLETED and spent > 0
-    # A cap just above what has been spent: one more round would go past it, so every hospital declines.
-    refused = run_round(ctx, "ehr", dp=_dp(max_epsilon=spent * 1.01))
-    assert refused["status"] == rounds.FAILED
-    # The first refusal leaves too few hospitals, so the round ends; every hospital that reported gave the reason.
-    reported = [p for p in ctx.coordinator.participants(refused["id"]) if p.get("error")]
-    assert reported and all(p["status"] == rounds.P_FAILED for p in reported)
-    assert all("declined: privacy budget exhausted for EHR" in p["error"] for p in reported)
-    assert not ctx.coordinator.updates(refused["id"])
-    # Nothing was trained or sent, so nothing more was spent.
-    assert ctx.privacy.budget("hospital_a")["budgets"][0]["epsilon_spent"] == pytest.approx(spent)
-    # The dashboard says so: a hospital that refused cannot take part any more, though it is below the cap.
-    for entry in ctx.privacy.budget()["budgets"]:
-        if (entry["hospital_id"], "ehr") in {(p["hospital_id"], "ehr") for p in reported}:
-            assert entry["refused_last_round"] is True and entry["exhausted"] is True
+    spent = _spent(ctx)
+    assert first["status"] == rounds.COMPLETED and len(spent) == 4 and min(spent.values()) > 0
+    rounds_before = len(ctx.db.fetch_all("SELECT id FROM fl_rounds"))
+    # A cap just above the smallest spending: one more round would take every hospital past it.
+    with pytest.raises(ConflictError, match="not invited because this round would take them past their privacy budget"):
+        ctx.coordinator.start_round("ehr", ctx.hospitals.list_raw(), "tester", dp=_dp(max_epsilon=min(spent.values()) * 1.01))
+    # No round was created, so no hospital trained or spent anything on it.
+    assert len(ctx.db.fetch_all("SELECT id FROM fl_rounds")) == rounds_before
+    assert _spent(ctx) == pytest.approx(spent)
+    refused = _audit(ctx, "FL_ROUND_REFUSED_PRIVACY_BUDGET")
+    assert len(refused) == 1
+    not_invited = refused[0]["details"]["not_invited"]
+    assert {p["hospital_id"] for p in not_invited} == set(spent)
+    assert all(p["epsilon_after"] > p["max_epsilon"] for p in not_invited)
+
+
+def test_a_hospital_that_would_exceed_its_budget_is_not_invited_and_the_others_train(ctx):
+    from app.federated import privacy_budget
+    from ml.common.types import TrainConfig
+
+    run_round(ctx, "ehr", dp=_dp())
+    spent = _spent(ctx)
+    training = TrainConfig(local_epochs=2, batch_size=32)
+    after = {
+        h["id"]: privacy_budget.projection(ctx.db, h, "ehr", training, _dp(max_epsilon=1e6))["epsilon_after"]
+        for h in ctx.hospitals.list_raw()
+    }
+    highest, second = sorted(after.values(), reverse=True)[:2]
+    assert highest > second  # the hospitals differ in size, so in what a round costs them
+    top = max(after, key=after.get)
+    finished = run_round(ctx, "ehr", dp=_dp(max_epsilon=(highest + second) / 2))
+    assert finished["status"] == rounds.COMPLETED
+    assert [p["hospital_id"] for p in finished["config"]["privacy_not_invited"]] == [top]
+    assert "this round would bring it to" in finished["config"]["privacy_not_invited"][0]["reason"]
+    assert top not in {p["hospital_id"] for p in ctx.coordinator.participants(finished["id"])}
+    events = _audit(ctx, "HOSPITAL_NOT_INVITED_PRIVACY_BUDGET")
+    assert [(e["hospital_id"], e["round_id"]) for e in events] == [(top, finished["id"])]
+    now = _spent(ctx)
+    assert now[top] == pytest.approx(spent[top])  # not invited, so nothing spent
+    for hospital_id in set(spent) - {top}:
+        # The coordinator's projection is the hospital's own figure: the same accountant code on the same state.
+        assert now[hospital_id] == pytest.approx(after[hospital_id], abs=1e-3)
+
+
+def test_hospitals_still_decline_when_the_coordinator_cannot_tell(ctx):
+    """An older agent reports epsilon only. The coordinator then leaves out only hospitals already at the cap, and
+    each hospital's own check stops the rest."""
+    run_round(ctx, "ehr", dp=_dp())
+    spent = _spent(ctx)
+    for update in ctx.db.fetch_all("SELECT id, dp_report FROM model_updates"):
+        report = {k: v for k, v in (update["dp_report"] or {}).items() if k != "rdp"}
+        ctx.db.update("model_updates", {"dp_report": report}, {"id": update["id"]})
+    for hospital in ctx.db.fetch_all("SELECT id, data_summary FROM hospitals"):
+        summary = hospital["data_summary"] or {}
+        for entry in summary.values():
+            (entry.get("privacy") or {}).pop("rdp", None)
+        ctx.db.update("hospitals", {"data_summary": summary}, {"id": hospital["id"]})
+    cap = max(spent.values()) * 1.01
+    refused = run_round(ctx, "ehr", dp=_dp(max_epsilon=cap), min_participants=1)
+    assert refused["config"]["privacy_not_invited"] == []
+    top = max(spent, key=spent.get)
+    declined = {p["hospital_id"]: p for p in ctx.coordinator.participants(refused["id"]) if p.get("error")}
+    assert "declined: privacy budget exhausted for EHR" in declined[top]["error"]
+    assert all(epsilon <= cap for epsilon in _spent(ctx).values())
 
 
 def test_the_budget_shown_is_the_hospitals_own_after_a_coordinator_reset(settings, tmp_path):
-    """The accountant lives at the hospital. A fresh coordinator database must still show what it has spent."""
+    """The accountant lives at the hospital. A fresh coordinator database must still show what it has spent, and
+    must not start a round the hospitals would all have to decline."""
     from app.services.context import bootstrap, build_context
 
     def fresh(name):
@@ -90,15 +148,34 @@ def test_the_budget_shown_is_the_hospitals_own_after_a_coordinator_reset(setting
 
     first = fresh("one.db")
     run_round(first, "ehr", dp=_dp(), local_epochs=1)
-    spent = {b["hospital_id"]: b["epsilon_spent"] for b in first.privacy.budget()["budgets"]}
+    spent = _spent(first)
     assert len(spent) == 4
     second = fresh("two.db")  # same hospital folders, empty coordinator records
-    assert second.privacy.budget()["budgets"] == []
-    run_round(second, "ehr", dp=_dp(max_epsilon=min(spent.values()) * 1.01), local_epochs=1)  # every hospital declines
     shown = {b["hospital_id"]: b for b in second.privacy.budget()["budgets"]}
     assert set(shown) == set(spent)
     for hospital_id, entry in shown.items():
         assert entry["epsilon_spent"] == pytest.approx(spent[hospital_id]) and entry["source"] == "hospital accountant"
+    with pytest.raises(ConflictError, match="privacy budget"):
+        second.coordinator.start_round(
+            "ehr", second.hospitals.list_raw(), "tester", local_epochs=1, dp=_dp(max_epsilon=min(spent.values()) * 1.01)
+        )
+    assert _spent(second) == pytest.approx(spent)
+
+
+def test_the_hospitals_rdp_is_kept_for_the_check_but_not_shown(client, admin):
+    from app.services.views import sanitize_data_summary
+
+    rdp = [0.01 * k for k in range(1, 256)]
+    base = {"source": "simulated", "train_samples": 100, "val_samples": 20}
+    privacy = {"epsilon_spent": 1.5, "delta": 1e-5, "rounds_with_dp": 2}
+    kept = sanitize_data_summary({"ehr": {**base, "privacy": {**privacy, "rdp": rdp, "own_max_epsilon": 5}}})
+    assert kept["ehr"]["privacy"]["rdp"] == rdp and kept["ehr"]["privacy"]["own_max_epsilon"] == 5.0
+    for bad in (rdp[:-1], [-1.0] + rdp[1:], [float("nan")] + rdp[1:], "0.1,0.2"):
+        clean = sanitize_data_summary({"ehr": {**base, "privacy": {**privacy, "rdp": bad, "own_max_epsilon": True}}})
+        assert clean["ehr"]["privacy"] == privacy  # the three numbers stay; the bad parts are dropped
+    for hospital in client.get("/api/hospitals", headers=admin).json():
+        for entry in hospital["data_summary"].values():
+            assert "rdp" not in (entry.get("privacy") or {})
 
 
 def test_privacy_budget_api_is_scoped(client, admin):

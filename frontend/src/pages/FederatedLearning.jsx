@@ -146,6 +146,24 @@ function FlaggedUpdates({ round }) {
   )
 }
 
+/** DP-SGD: hospitals this round did not invite because it would have taken them past their privacy budget. */
+export function NotInvitedForPrivacy({ round }) {
+  const leftOut = round.config?.privacy_not_invited || []
+  if (!leftOut.length) return null
+  return (
+    <Note title={`${leftOut.length} hospital${leftOut.length === 1 ? ' was' : 's were'} not invited: privacy budget`}>
+      <ul className="mt-1 space-y-1">
+        {leftOut.map((p) => (
+          <li key={p.hospital_id}>
+            <span className="font-medium">{p.hospital_name || p.hospital_id}</span>: {p.reason}.
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2">Each would have declined the round itself, so none was asked to spend budget on it. Recorded in the audit log.</p>
+    </Note>
+  )
+}
+
 const LEFT_OUT = ['DROPPED', 'FAILED', 'UPDATE_REJECTED']
 
 /** Hospitals the round went on without, and why. A late or crashed hospital never holds a round up for good. */
@@ -264,6 +282,7 @@ function RoundPanel({ roundId, hospitals, canManage, onChanged }) {
               {round.error || 'No reason was recorded.'} The global model was not changed.
             </Note>
           ) : null}
+          <NotInvitedForPrivacy round={round} />
           <DroppedHospitals round={round} />
           {active && deadlineText(round) ? <p className="text-xs text-muted">{deadlineText(round)}</p> : null}
           {actionError ? (

@@ -85,6 +85,18 @@ def rdp_to_dp(rdp: Sequence[float], delta: float, orders: Sequence[int] = DEFAUL
     return max(float(eps[best]), 0.0), int(orders_arr[best])
 
 
+def rdp_state(accountant: "RDPAccountant") -> dict:
+    """What a hospital may tell the coordinator about its accountant: the RDP at each order 2-256 (``rdp``).
+
+    It depends only on the noise multiplier, sampling rate and number of steps of each round, never on a record,
+    and lets the coordinator compute, with ``rdp_vector`` and ``rdp_to_dp``, what a next round would bring the
+    hospital to. Empty when the accountant uses other orders.
+    """
+    if tuple(accountant.orders) != DEFAULT_ORDERS:
+        return {}
+    return {"rdp": [float(x) for x in accountant.rdp]}
+
+
 @dataclass
 class RoundCharge:
     round_id: str

@@ -30,7 +30,7 @@ from ml.common.tabular import is_tabular
 from ml.common.types import TrainConfig
 from ml.common.weights import architecture_signature, weights_from_bytes, weights_to_bytes
 from ml.ehr.imputation import MissingnessConfig
-from ml.privacy.accountant import RDPAccountant
+from ml.privacy.accountant import RDPAccountant, rdp_state
 from ml.privacy.dp_sgd import (
     DPSGDConfig,
     PrivacyBudgetExhausted,
@@ -101,15 +101,19 @@ class HospitalNode:
     # ------------------------------------------------------------- metadata
     def data_summary(self) -> dict:
         """Counts and provenance only, plus, per modality, the privacy this hospital has spent under DP-SGD
-        (epsilon, delta, rounds: aggregates of its own accountant), so the coordinator shows the hospital's real
-        budget even when its own records are older or were reset."""
+        (epsilon, delta, rounds and the RDP at each order: its own accountant's state, which depends on the noise
+        and sampling settings only), so the coordinator shows the hospital's real budget even when its own records
+        are older or were reset, and does not invite it to a round it would have to decline."""
         summary = local_data_summary(self.data_dir)
         for modality, entry in summary.items():
             path = self.privacy_dir / f"{modality}.json"
             if path.exists():
-                report = self.accountant(modality).report()
+                accountant = self.accountant(modality)
+                report = accountant.report()
                 entry["privacy"] = {"epsilon_spent": report["epsilon"], "delta": report["delta"],
-                                    "rounds_with_dp": report["rounds"]}
+                                    "rounds_with_dp": report["rounds"], **rdp_state(accountant)}
+                if self.max_epsilon is not None:
+                    entry["privacy"]["own_max_epsilon"] = float(self.max_epsilon)
         return summary
 
     # ---------------------------------------------------------------- round
@@ -213,6 +217,7 @@ class HospitalNode:
             private_weights = output.weights
             dp_report = round_report(dp, budget["n"], budget["batch_size"], budget["local_epochs"], epsilon,
                                      len(accountant.rounds))
+            dp_report.update(rdp_state(accountant))  # the coordinator checks the next round against it
         else:
             # Disabled, or the update-level mechanism kept for the experiments.
             private_weights, dp_report = privatize_update(

@@ -121,6 +121,12 @@ training split (docs/methodology.md, "Missing values"). It is stored in the roun
 Only `modality` is required. `hospital_ids` defaults to every online hospital that holds the modality (with
 `HOSPITAL_NODES=external`: every hospital whose node sent a heartbeat in the last 30 s).
 
+With DP-SGD (`differential_privacy.enabled` and the default `mechanism` `dp-sgd`), a hospital whose ε after
+this round would exceed `max_epsilon` (computed from the accountant state it reported) is not invited: the round's
+`config.privacy_not_invited` lists it with `epsilon_spent`, `epsilon_after`, `max_epsilon` and `reason`. If too
+few hospitals remain for `min_participants` (or for secure aggregation), the call returns 409 with the reasons
+and no round is created.
+
 `deadline_seconds` (10 to 86400): hospitals with no update this long after the round starts are set to
 `DROPPED`; the round then aggregates if at least `min_participants` updates arrived, and fails otherwise.
 After aggregation, the same allowance applies to evaluations; hospitals that miss it are set to
@@ -252,4 +258,5 @@ Entry fields: `timestamp`, `actor`, `action`, `hospital_id`, `round_id`, `model_
 Actions: `USER_LOGIN`, `FL_ROUND_CREATED`, `HOSPITAL_JOINED_ROUND`, `LOCAL_UPDATE_RECEIVED`,
 `AGGREGATION_STARTED`, `AGGREGATION_COMPLETED`, `GLOBAL_MODEL_CREATED`, `FL_ROUND_COMPLETED`,
 `FL_ROUND_FAILED`, `ANALYTICS_GENERATED`, `FORECAST_GENERATED`, `MODEL_ACCESSED`,
-`HOSPITAL_STATUS_CHANGED`.
+`HOSPITAL_STATUS_CHANGED`, `HOSPITAL_NOT_INVITED_PRIVACY_BUDGET`, `FL_ROUND_REFUSED_PRIVACY_BUDGET`, and the
+others in `backend/app/services/audit_service.py` (`ACTIONS`).

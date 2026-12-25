@@ -217,8 +217,18 @@ Each hospital keeps its own **RDP accountant** (`ml/privacy/accountant.py`) in i
 - before training, the hospital computes the ε it would have after the round. If that exceeds `max_epsilon`
   (default 10; a hospital may set a lower cap of its own), it declines the round, with the reason, and
   nothing is trained or sent;
-- after training it reports only (ε spent, δ, the settings) with its update; the coordinator shows them per
-  hospital (`GET /api/privacy/budget`, the round page and the hospital page).
+- after training it reports (ε spent, δ, the settings) with its update, and the same with its data summary when
+  it joins a round or sends a heartbeat; the coordinator shows them per hospital (`GET /api/privacy/budget`, the
+  round page and the hospital page). Both also carry the accountant's RDP at each order 2-256, which depends
+  only on the noise multiplier, sampling rate and number of steps of each round, never on a record;
+- **before inviting anyone**, the coordinator does the hospital's own calculation from that reported state
+  (`backend/app/federated/privacy_budget.py`, with the same accountant code): a hospital whose ε after this
+  round would exceed the cap is not invited. The round page lists it with its spent and projected ε, and the
+  audit log records `HOSPITAL_NOT_INVITED_PRIVACY_BUDGET`. If too few hospitals remain for the round's minimum
+  (or for secure aggregation), the round is refused before it starts (`FL_ROUND_REFUSED_PRIVACY_BUDGET`), so
+  no hospital spends budget on a round that could not finish. Where the coordinator lacks a hospital's RDP
+  (an older agent), it leaves the hospital out only if its reported ε has already reached the cap, and the
+  hospital's own check decides the rest.
 
 What the bound does not cover: batch-normalisation layers are frozen during DP-SGD (their statistics are not
 taken from the records); class weighting and the TabNet sparsity term are switched off under DP-SGD, because
@@ -227,8 +237,8 @@ they depend on the data outside the clipping. The bound only covers rounds run w
 Measured on the simulated demo hospitals (EHR, numpy model, σ = 1.1, C = 1, batch 32, one local epoch): the
 first round costs the smallest hospital about ε ≈ 4.7 (δ = 10⁻⁵), and three rounds bring the pooled
 validation loss from 0.476 (starting model) to 0.448, against about 0.442 after one round without DP. With
-two local epochs, the smallest hospitals reach the default cap of 10 during the third round and stop taking
-part. The noise costs accuracy, and small hospitals spend their budget fastest.
+two local epochs, the smallest hospitals reach the default cap of 10 during the third round; from then on they
+are not invited to DP-SGD rounds of that modality. The noise costs accuracy, and small hospitals spend their budget fastest.
 
 **Update-level differential privacy (experiments, and rounds before DP-SGD).** The earlier mechanism, still
 used by the research experiments (including adaptive clipping, experiment 3c) and recorded for older rounds

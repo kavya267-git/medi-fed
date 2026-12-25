@@ -27,7 +27,7 @@ from analytics.explainability.service import pool_global_importance
 from analytics.privacy import secure_aggregation as secagg
 from analytics.privacy.dp import DPConfig, next_clip_norm
 from app.database import Database
-from app.federated import screening
+from app.federated import privacy_budget, screening
 from app.federated.fedavg import ClientUpdate, aggregation_weights, federated_average
 from app.federated.validation import UpdateRejected, validate_update
 from app.services.audit_service import AuditService
@@ -278,20 +278,40 @@ class Coordinator:
             for h in candidate_hospitals
             if h["online"] and h.get("participating", True) and modality in (h["modalities"] or [])
         ]
+        # DP-SGD: a hospital whose next round would take it past its budget is not invited (it would decline).
+        selected, left_out = privacy_budget.split_by_budget(self.db, selected, modality, train_config, dp)
+        budget_note = (
+            f" {len(left_out)} hospital(s) were not invited because this round would take them past their privacy "
+            "budget: " + "; ".join(f"{p['hospital_name'] or p['hospital_id']} ({p['reason']})" for p in left_out) + "."
+            if left_out
+            else ""
+        )
+
+        def refuse(message: str) -> ConflictError:
+            if left_out:
+                self.audit.record(
+                    "FL_ROUND_REFUSED_PRIVACY_BUDGET",
+                    actor,
+                    details={"modality": modality, "not_invited": left_out, "message": message},
+                )
+            return ConflictError(message)
+
         if secure_aggregation and len(selected) < secagg.MIN_HOSPITALS:
-            raise ConflictError(
+            raise refuse(
                 f"Secure aggregation needs at least {secagg.MIN_HOSPITALS} online hospitals (with two, each could "
                 f"subtract its own update from the sum and recover the other's); {len(selected)} can take part."
+                + budget_note
             )
         if secure_aggregation:
             # Masks only cancel when every selected hospital submits, so all of them are required.
             min_participants = len(selected)
         if len(selected) < min_participants:
             opted_out = sum(1 for h in candidate_hospitals if not h.get("participating", True))
-            raise ConflictError(
+            raise refuse(
                 f"Only {len(selected)} online hospital(s) can take part in a {modality.upper()} round; "
                 f"{min_participants} are required."
                 + (f" {opted_out} hospital(s) have switched participation off." if opted_out else "")
+                + budget_note
             )
 
         with self._start_lock:
@@ -320,6 +340,8 @@ class Coordinator:
                     ),
                 },
                 "differential_privacy": dp.to_dict(),
+                # Hospitals left out because this round would take them past their privacy budget, and why.
+                "privacy_not_invited": left_out,
                 "min_participants": min_participants,
                 "auto_aggregate": auto_aggregate,
                 "deadline": {
@@ -379,6 +401,14 @@ class Coordinator:
                 model_version=f"{modality} v{model['version']}",
                 details={"modality": modality, "hospitals": [h["id"] for h in selected], "config": config},
             )
+            for p in left_out:
+                self.audit.record(
+                    "HOSPITAL_NOT_INVITED_PRIVACY_BUDGET",
+                    actor,
+                    hospital_id=p["hospital_id"],
+                    round_id=round_id,
+                    details={k: p[k] for k in ("epsilon_spent", "epsilon_after", "max_epsilon", "reason")},
+                )
             self._set_round(round_id, status=WAITING_FOR_CLIENTS)
         return self.get_round(round_id)
 
