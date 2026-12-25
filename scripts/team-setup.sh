@@ -47,6 +47,9 @@ else
   .venv/bin/python -m pip install --quiet -r backend/requirements.txt \
     || fail "pip could not install backend/requirements.txt. Read the lines above, then run this script again."
 fi
+# Prophet and statsmodels: without them the situation report's forecast is not available.
+.venv/bin/python -m pip install --quiet -r backend/requirements-optional.txt \
+  || fail "pip could not install backend/requirements-optional.txt (the forecasting packages). Read the lines above, then run this script again."
 
 say "Installing the web app's packages"
 (cd frontend && npm install --legacy-peer-deps --no-audit --no-fund) || fail "npm install failed. Read the lines above, then run this script again."

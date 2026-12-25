@@ -63,6 +63,9 @@ Say "Installing the Python packages (the first time downloads PyTorch, about 200
 & $VenvPython -m pip install --quiet --upgrade pip
 & $VenvPython -m pip install --quiet -r backend\requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
 if ($LASTEXITCODE -ne 0) { Fail "pip could not install backend\requirements.txt. Read the lines above; a slow or blocked network is the usual cause. Run this script again to retry." }
+# Prophet and statsmodels: without them the situation report's forecast is not available.
+& $VenvPython -m pip install --quiet -r backend\requirements-optional.txt
+if ($LASTEXITCODE -ne 0) { Fail "pip could not install backend\requirements-optional.txt (the forecasting packages). Read the lines above, then run this script again." }
 
 # ------------------------------------------------------------------ web app packages
 Say "Installing the web app's packages"

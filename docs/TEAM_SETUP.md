@@ -40,7 +40,8 @@ powershell -ExecutionPolicy Bypass -File scripts\team-setup.ps1
 ```
 
 It checks the versions above, creates `.venv`, installs the Python packages (pinned to the versions the
-results were produced with; the first run downloads PyTorch, about 200 MB) and the web app's packages, and
+results were produced with; the first run downloads PyTorch, about 200 MB), the forecasting packages (Prophet
+and statsmodels, which the situation report's forecast needs) and the web app's packages, and
 creates `backend\.env` and `frontend\.env` from their `.env.example` files. **It never overwrites an existing
 `.env`.** It stops with a plain message if something is missing.
 
@@ -62,6 +63,7 @@ demo). Open **Federated Learning** and press **Start new round**. To stop, close
 py -3.13 -m venv .venv
 .venv\Scripts\activate
 pip install -r backend\requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+pip install -r backend\requirements-optional.txt   # Prophet and statsmodels, for the situation report's forecast
 copy backend\.env.example backend\.env        # only if backend\.env does not exist yet
 python run.py                                 # API on http://localhost:8000
 ```
@@ -111,6 +113,7 @@ Open http://localhost:5173 and sign in as on Windows. By hand: the commands in 1
 | "Invalid email or password" | On a local demo the password is `demo-password`, unless `DEMO_PASSWORD` in your `backend\.env` says otherwise. |
 | Too many sign-in attempts (429) | Wait 15 minutes, or restart the API. |
 | The first start is slow | It generates the simulated data and the first models once; later starts are fast. |
+| The situation report says the forecast is not available | The forecast is computed in the background after the API starts and takes several minutes; until then the report says it is still being computed. If it stays unavailable, the forecasting packages are missing: run the setup script again (or `.venv\Scripts\python -m pip install -r backend\requirements-optional.txt`), then restart the API. |
 | Something is broken after `git pull` | Run the setup script again (new packages), then start again. Your `.env` files are kept. |
 
 To start again from a clean local database, stop MediFed and delete `backend\var\` (it is recreated on the next
