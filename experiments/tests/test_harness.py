@@ -117,9 +117,10 @@ def test_every_ecg_config_names_its_model():
     configs = sorted((harness.ROOT / "experiments" / "configs").glob("*.yaml"))
     ecg = {p.stem: yaml.safe_load(p.read_text(encoding="utf-8")) for p in configs}
     ecg = {name: c for name, c in ecg.items() if (c.get("dataset") or {}).get("modality") == "ecg"}
-    assert len(ecg) >= 12
+    with_rr = {"mitdb_patientwise_rr", "mitdb_patientwise_rr_clipped"}
+    assert len(ecg) >= 13
     assert {name: (c.get("model") or {}).get("architecture") for name, c in ecg.items()} == {
-        name: "CNN-BiLSTM+RR" if name == "mitdb_patientwise_rr" else "CNN-BiLSTM" for name in ecg
+        name: "CNN-BiLSTM+RR" if name in with_rr else "CNN-BiLSTM" for name in ecg
     }
 
 
@@ -140,9 +141,11 @@ def test_rr_inputs_stay_raw_only_where_the_config_says_so(monkeypatch):
     path = harness.ROOT / "experiments" / "configs" / "mitdb_patientwise_rr.yaml"
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
     ecg = SimpleNamespace(modality="ecg")
+    clipped = yaml.safe_load((path.parent / "mitdb_patientwise_rr_clipped.yaml").read_text(encoding="utf-8"))
     harness.run_method("fedavg", {"dataset": config["dataset"], "model": config["model"]}, ecg, 0)
     harness.run_method("fedavg", {"dataset": {"modality": "ecg"}, "model": config["model"]}, ecg, 0)
-    assert seen == [pytest.approx([0.1, 5.0, 1.0]), pytest.approx([0.2, 4.0, 1.0])]
+    harness.run_method("fedavg", {"dataset": clipped["dataset"], "model": clipped["model"]}, ecg, 0)
+    assert seen == [pytest.approx([0.1, 5.0, 1.0]), pytest.approx([0.2, 4.0, 1.0]), pytest.approx([0.2, 4.0, 1.0])]
     assert preprocess.RR_RANGE == (0.2, 4.0)
 
 
