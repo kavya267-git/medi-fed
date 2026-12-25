@@ -36,7 +36,7 @@ boundaries, `statsmodels` for an extra ARIMA candidate, `shap` for the library's
 
 ```bash
 cd frontend
-npm install
+npm install --legacy-peer-deps   # plain npm install trips an npm 10 bug
 cp .env.example .env
 npm run dev          # http://localhost:5173
 ```

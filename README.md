@@ -3,7 +3,7 @@
 **Privacy-preserving collaborative healthcare intelligence.**
 
 MediFed is a working prototype of multimodal federated learning between hospitals. Four hospitals train
-shared models on their own EHR, ECG and chest X-ray data; only model updates travel to a coordinator, which
+shared models on their own EHR, ECG, chest X-ray and diabetes data; only model updates travel to a coordinator, which
 averages them into a global model and sends it back. Aggregated surveillance, forecasting, explainability,
 privacy checks and an audit trail sit on top, and a React dashboard shows the whole system.
 
@@ -27,11 +27,11 @@ Hospital D ── local training ──┘    (weights, sample counts, summary m
 | Security | HTTPS required beyond the local network; optional **secure aggregation** (pairwise masks: the server sees only the sum of updates); optional differential privacy; revocable hashed tokens; hash-chained audit log ([docs/security.md](docs/security.md)) |
 | Hospitals | Four nodes, each with its own data directory. Run in-process for a demo or as separate processes over HTTP |
 | Surveillance | Regional weekly counts from hospital-reported totals with small-count suppression, choropleth map, hotspot *candidates* (z-score), never "outbreaks" |
-| Forecasting | Naive, seasonal and autoregressive models compared by rolling-origin validation (MAE, RMSE), forecast with 80% / 95% intervals |
+| Forecasting | Naive, seasonal naive, autoregressive, ARIMA (statsmodels) and Prophet when installed, and a global LSTM, compared by rolling-origin validation; the dashboard shows their weighted ensemble with an 80% likely range |
 | Explainability | SHAP (Shapley) values for EHR, global and per prediction; occlusion sensitivity for ECG; Grad-CAM (PyTorch) or occlusion for X-ray |
-| Privacy | Data stays on hospital nodes; optional record-level DP-SGD per round (per-record clipping + Gaussian noise, RDP accountant at each hospital, which refuses rounds past its max ε); automated validation checks |
+| Privacy | Data stays on hospital nodes; optional record-level DP-SGD per round (per-record clipping + Gaussian noise, RDP accountant at each hospital, which refuses rounds past its max ε; the coordinator does not invite it to them); automated validation checks |
 | Audit | Hash-chained log of every significant event, with chain verification |
-| Auth | Supabase Auth with roles (admin, coordinator, viewer); built-in demo accounts when Supabase is not configured. Anyone can create an account, which is always a read-only viewer; the administrator is a separate account and is the only one who can change roles |
+| Auth | Supabase Auth with seven roles (administrator, FL coordinator, viewer, hospital operator, hospital manager, health officer, researcher; [docs/permissions.md](docs/permissions.md)); built-in demo accounts when Supabase is not configured. Anyone can create an account, which is always a read-only viewer; the administrator is a separate account and is the only one who can change roles |
 
 ## Quick start (demo mode, no external services)
 
