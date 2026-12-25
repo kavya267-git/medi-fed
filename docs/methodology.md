@@ -309,6 +309,22 @@ raised to 0.6 after observing these borderline flags on honest updates**, so it 
 not fixed in advance. The page still shows each update's raw score. Honest updates can still be flagged. It is a
 prompt for a person to look, not a defence against poisoning (there is still no robust aggregation).
 
+**How often honest updates are flagged** (measured on 25 December 2026; `experiments/results/screening_honest/`,
+`scripts/screening_false_flags.py`). The run used 15 honest rounds per model on the four simulated hospitals,
+seeds 0 and 1, and threshold 0.6. Every flag is therefore a false alarm.
+
+| Model | Honest updates flagged |
+| --- | --- |
+| EHR | 3 of 80 |
+| ECG | 4 of 80 |
+| X-ray | 10 of 80 |
+| Diabetes | 16 of 80 |
+| All | 33 of 320 (10%) |
+
+- 29 of the 80 scored rounds flagged at least one honest hospital.
+- Honest scores reached 0.71. In the final check, an update scaled ×25 scored 0.78, so the margin is small.
+- The threshold and the advisory-only rule are unchanged.
+
 **Validation checks** (Settings page) inspect the running system: no patient-identifier-like columns in
 the central schema; coordinator storage separate from hospital data and free of raw-data file types; every
 accepted update passed structural validation; no stored count between 1 and 4; DP status; transport
