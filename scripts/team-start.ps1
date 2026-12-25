@@ -19,6 +19,16 @@ foreach ($port in 8000, 5173) {
         Fail "Port $port is already in use (another MediFed still running?). Close it first, or see docs\TEAM_SETUP.md, 'Common problems'."
     }
 }
+# On the laptop that runs the live system, Tailscale Funnel may publish port 8000 to the internet. The local demo's
+# password is well known, so refuse to start while Funnel points at that port.
+$tailscale = Get-Command tailscale -ErrorAction SilentlyContinue
+$tailscale = if ($tailscale) { $tailscale.Source } elseif (Test-Path (Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe')) { Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe' } else { $null }
+if ($tailscale) {
+    try { $funnel = (& $tailscale funnel status 2>&1) -join "`n" } catch { $funnel = '' }
+    if ($funnel -match '(127\.0\.0\.1|localhost):8000([^0-9]|$)') {
+        Fail "Tailscale Funnel publishes port 8000 of this laptop to the internet, so the demo (with its well-known password) would be public. Turn Funnel off first: tailscale funnel --https=443 off (scripts\live-stop.ps1 does this too)."
+    }
+}
 
 Start-Process powershell -WorkingDirectory $Root -ArgumentList '-NoExit', '-Command', "`$Host.UI.RawUI.WindowTitle = 'MediFed API'; .\.venv\Scripts\python.exe run.py"
 Start-Process powershell -WorkingDirectory (Join-Path $Root 'frontend') -ArgumentList '-NoExit', '-Command', "`$Host.UI.RawUI.WindowTitle = 'MediFed web app'; npm run dev"

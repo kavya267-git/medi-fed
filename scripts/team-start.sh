@@ -17,6 +17,12 @@ for port in 8000 5173; do
     exit 1
   fi
 done
+# On a computer where Tailscale Funnel publishes port 8000 to the internet, the demo (with its well-known password)
+# would be public, so refuse to start while Funnel points at that port.
+if command -v tailscale >/dev/null 2>&1 && tailscale funnel status 2>/dev/null | grep -Eq '(127\.0\.0\.1|localhost):8000([^0-9]|$)'; then
+  echo "Tailscale Funnel publishes port 8000 of this computer to the internet, so the demo would be public. Turn Funnel off first: tailscale funnel --https=443 off" >&2
+  exit 1
+fi
 
 .venv/bin/python run.py &
 api=$!

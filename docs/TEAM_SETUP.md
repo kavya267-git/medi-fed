@@ -106,6 +106,7 @@ Open http://localhost:5173 and sign in as on Windows. By hand: the commands in 1
 | pip stops half-way (timeout, connection reset) | Run the setup script again; it continues where it stopped. |
 | `npm ERR! ERESOLVE` | Use `npm install --legacy-peer-deps` (the setup script does). |
 | "Port 8000 (or 5173) is already in use" | Another MediFed is still running: close its windows. To find it: `Get-NetTCPConnection -LocalPort 8000` (Windows) or `lsof -i :8000` (macOS/Linux). |
+| "Tailscale Funnel publishes port 8000 … would be public" | Only on a computer that publishes the live system (normally the owner's laptop). Run the local demo elsewhere, or first stop the live system and Funnel: `scripts\live-stop.ps1`, or `tailscale funnel --https=443 off`. |
 | The web app says it cannot reach the API, or "Network Error" | Is the API window still running? Is `VITE_API_BASE_URL=http://localhost:8000` in `frontend\.env`? After editing `frontend\.env`, stop and restart `npm run dev`. |
 | "Invalid email or password" | On a local demo the password is `demo-password`, unless `DEMO_PASSWORD` in your `backend\.env` says otherwise. |
 | Too many sign-in attempts (429) | Wait 15 minutes, or restart the API. |
