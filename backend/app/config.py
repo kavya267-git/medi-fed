@@ -182,6 +182,13 @@ def load_settings() -> Settings:
     if hospital_nodes not in ("in-process", "external"):
         raise ValueError("HOSPITAL_NODES must be 'in-process' or 'external'")
 
+    cors_origins = _list("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    if any("*" in origin for origin in cors_origins):
+        raise ValueError(
+            "CORS_ORIGINS must list the web app's exact addresses, e.g. https://<project>.vercel.app; "
+            "a wildcard would let scripts on any website call this API."
+        )
+
     # Secrets that are not configured are generated per process. That is fine
     # for a local demo (sessions simply end when the server restarts).
     demo_secret = os.getenv("DEMO_JWT_SECRET", "").strip() or secrets.token_hex(32)
@@ -220,7 +227,7 @@ def load_settings() -> Settings:
         simulation_end_week=_optional_monday("SIMULATION_END_WEEK"),
         demo_hospital_regions=_pairs("DEMO_HOSPITAL_REGIONS"),
         demo_officer_jurisdictions=_officer_jurisdictions(),
-        cors_origins=_list("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"),
+        cors_origins=cors_origins,
         api_base_url=os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/"),
         public_api_url=os.getenv("PUBLIC_API_URL", "").strip().rstrip("/"),
         trust_proxy_headers=_flag("TRUST_PROXY_HEADERS", False),

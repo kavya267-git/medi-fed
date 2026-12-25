@@ -137,3 +137,14 @@ def test_settings_refuse_real_mode_without_supabase(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "key")
     assert load_settings().auth_provider == "supabase"
+
+
+def test_settings_refuse_a_wildcard_cors_origin(monkeypatch):
+    for name in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "DATABASE_URL", "AUTH_PROVIDER", "DEMO_MODE"):
+        monkeypatch.delenv(name, raising=False)
+    for value in ("*", "https://app.example.org,*", "https://*.vercel.app"):
+        monkeypatch.setenv("CORS_ORIGINS", value)
+        with pytest.raises(ValueError, match="CORS_ORIGINS must list the web app's exact addresses"):
+            load_settings()
+    monkeypatch.setenv("CORS_ORIGINS", "https://app.example.org, http://localhost:5173")
+    assert load_settings().cors_origins == ["https://app.example.org", "http://localhost:5173"]
