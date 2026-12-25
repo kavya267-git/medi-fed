@@ -32,7 +32,7 @@ then run the command again. `tailscale funnel status` shows the address. It stay
 | `DEMO_JWT_SECRET` | 64 random hex characters; keep it fixed so sessions survive a restart |
 | `NODE_TOKEN_SECRET` | 64 random hex characters; hospitals A-D's node tokens are derived from it, so keep it fixed |
 | `SIMULATION_END_WEEK` | `2026-11-02` |
-| `CORS_ORIGINS` | the Vercel address, plus `http://localhost:5173,http://127.0.0.1:5173` |
+| `CORS_ORIGINS` | exactly the Vercel production address, `https://<project>.vercel.app` (no `*`: the API refuses to start with one). Add `http://localhost:5173` only while testing a local web app against this API |
 | `API_BASE_URL`, `PUBLIC_API_URL` | the Funnel address (shown to hospitals on "Connect your hospital") |
 | `TRUST_PROXY_HEADERS` | `true` (Funnel is a proxy; registrations and sign-ins are rate-limited per client address) |
 | `API_HOST` | `127.0.0.1` (Funnel reaches it locally; the laptop's port is not opened to the network) |
@@ -41,9 +41,24 @@ then run the command again. `tailscale funnel status` shows the address. It stay
 Before the first demo, compute the ensemble forecasts once (stored in the database; a restart reuses them):
 
 ```powershell
-python scripts/precompute_forecasts.py
-python run.py
+.venv\Scripts\python scripts\precompute_forecasts.py
 ```
+
+### Start and stop (Windows)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\live-start.ps1                          # API + Funnel + hospitals A-D
+powershell -ExecutionPolicy Bypass -File scripts\live-start.ps1 -Hospitals hospital_a,hospital_c   # B and D run on teammates' laptops
+powershell -ExecutionPolicy Bypass -File scripts\live-stop.ps1
+```
+
+`live-start.ps1` checks `backend/.env` (names and formats only; it prints no value), starts the API with its log in
+`backend/var/live/`, runs `tailscale funnel --bg 8000`, starts the chosen built-in hospitals on this laptop
+(creating their simulated data the first time) and ends with a health check: the API answers, Funnel publishes
+`PUBLIC_API_URL`, the admin can sign in and the hospitals are online. It prints `OK` or one `PROBLEM` line per
+failure. `live-stop.ps1` stops the hospitals, then the API, then switches Funnel off. To rehearse without
+publishing anything, add `-LocalOnly` to both (and `-Port 8010` if 8000 is in use; the script passes the port to
+the API).
 
 ## 3. Web app (Vercel)
 
@@ -82,7 +97,10 @@ verified by the agent and by `setup_hospital.py`; verification is never disabled
 
 ## 5. Hospitals A-D through the public address
 
-With the same `NODE_TOKEN_SECRET` as before, A-D's tokens do not change (`python scripts/node_token.py`):
+`live-start.ps1` runs the hospitals listed in `-Hospitals` on the coordinator laptop. A teammate who runs one of
+them on their own laptop follows [TEAM_SETUP.md](TEAM_SETUP.md), section 5; leave that hospital out of
+`-Hospitals`, so each hospital runs on one machine only. Send its token privately. With the same
+`NODE_TOKEN_SECRET` as before, A-D's tokens do not change (`python scripts/node_token.py`):
 
 ```powershell
 python scripts/setup_hospital.py hospital_a --server https://<machine>.<tailnet>.ts.net --token <token for hospital_a>
