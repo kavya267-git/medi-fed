@@ -148,6 +148,7 @@ describe('Connect your hospital', () => {
     const onChanged = vi.fn()
     inRouter(<ConnectHospital connection={connection} onChanged={onChanged} />)
     expect(screen.getByRole('link', { name: /Download MediFed Hospital Agent for Windows/ })).toHaveAttribute('href', AGENT_DOWNLOAD_URL)
+    expect(AGENT_DOWNLOAD_URL).toMatch(/\/releases\/latest\/download\/MediFed-Hospital-Agent-Windows\.zip$/)
     expect(screen.queryByText(/git clone/i)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Generate node token' }))
     expect(await screen.findByTestId('node-token')).toHaveTextContent('tok-123')

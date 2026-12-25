@@ -54,7 +54,7 @@ Environment Variables** (Production), then **Redeploy** (Vite reads them at buil
 | Name | Value |
 | --- | --- |
 | `VITE_API_BASE_URL` | the Funnel address |
-| `VITE_AGENT_DOWNLOAD_URL` | optional; defaults to the `agent-v1.1.0` release's `MediFed-Hospital-Agent-Windows.zip` |
+| `VITE_AGENT_DOWNLOAD_URL` | optional; defaults to `MediFed-Hospital-Agent-Windows.zip` of the newest full (not pre-) release |
 
 Share the production address (`https://<project>.vercel.app`). Preview deployments sit behind Vercel's sign-in
 by default. `frontend/vercel.json` sends every client route (`/register`, `/situation`, ...) to the app, so a
@@ -63,16 +63,21 @@ refresh works. The sign-in page names the demo password only while the server us
 
 ## 4. Hospital agent (GitHub Release)
 
-`hospital_agent/medifed_agent/defaults.py` holds the address pre-filled in the agent's window (the operator can
-change it). Set it to the Funnel address, commit, then push a tag:
+`hospital_agent/medifed_agent/defaults.py` holds the address pre-filled in the agent's window. It is empty in the
+source, so no coordinator's address is built in: the operator types the address you send them, and the agent
+remembers it. To pre-fill it in a release, set the repository variable `MEDIFED_API_URL` (GitHub: Settings →
+Secrets and variables → Actions → Variables) to the Funnel address; the workflow passes it to
+`build_agent.py --server` for that build only. Then push a new tag (check `git ls-remote --tags origin` first so
+you don't reuse one; the agent's version is in `hospital_agent/medifed_agent/__init__.py`):
 
 ```powershell
-git tag agent-v1.1.0
-git push origin agent-v1.1.0
+git tag agent-v<version>
+git push origin agent-v<version>
 ```
 
-The workflow builds on `windows-latest` and attaches `MediFed-Hospital-Agent-Windows.zip` to the release. A
-repository variable `MEDIFED_API_URL`, if set, overrides `defaults.py` for that build. HTTPS certificates are
+The workflow builds on `windows-latest` and attaches `MediFed-Hospital-Agent-Windows.zip` to the release. The
+dashboard's download button links to the newest full release (`/releases/latest/download/...`), so it follows a
+new release without a code change; a tag with a suffix (`agent-v1.6.0-rc1`) makes a pre-release, which it skips. HTTPS certificates are
 verified by the agent and by `setup_hospital.py`; verification is never disabled.
 
 ## 5. Hospitals A-D through the public address
