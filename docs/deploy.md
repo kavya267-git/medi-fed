@@ -22,6 +22,10 @@ then run the command again. `tailscale funnel status` shows the address. It stay
 
 ## 2. API (`backend/.env`)
 
+Install the packages with `scripts\team-setup.ps1`, or by hand as in the README. Include
+`backend/requirements-optional.txt`: without Prophet and statsmodels the situation report has no forecast, and
+`live-start.ps1` refuses to start.
+
 | Name | Value |
 | --- | --- |
 | `DEMO_MODE` | `true` |

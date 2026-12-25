@@ -69,6 +69,9 @@ if ($envValues['PUBLIC_API_URL'] -notmatch '^https://') { Fail "backend\.env: PU
 $Public = $envValues['PUBLIC_API_URL'].TrimEnd('/')
 $Tailscale = Find-Tailscale
 if (-not $Tailscale -and -not $LocalOnly) { Fail "Tailscale is not installed (https://tailscale.com/download/windows)." }
+# Without statsmodels and Prophet every ensemble run fails, and the situation report shows no forecast.
+& $Python -c "import importlib.util as u, sys; sys.exit(0 if u.find_spec('statsmodels') and u.find_spec('prophet') else 1)"
+if ($LASTEXITCODE -ne 0) { Fail "The forecasting packages (Prophet, statsmodels) are not installed, so the situation report would show no forecast. Install them: .venv\Scripts\python -m pip install -r backend\requirements-optional.txt" }
 
 New-Item -ItemType Directory -Force $Logs | Out-Null
 $started = @()
