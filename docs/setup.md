@@ -12,6 +12,7 @@
 python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r backend/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+pip install -r backend/requirements-optional.txt
 cp backend/.env.example backend/.env
 python run.py
 ```
@@ -29,8 +30,13 @@ results were produced with; `experiments/environment.txt` records the whole envi
 and labelled on every screen. Set `ML_BACKEND=pytorch` if you would rather the server refuse to train than
 fall back.
 
-Optional packages (`backend/requirements-optional.txt`): `shapely` and `geopandas` for real region
-boundaries, `statsmodels` for an extra ARIMA candidate, `shap` for the library's KernelExplainer.
+Optional packages (`backend/requirements-optional.txt`):
+
+- `statsmodels` and `prophet` (with `cmdstanpy`): the ensemble forecast behind the situation report and
+  vaccine planning needs both. Without them the app still runs, but that forecast is shown as not available.
+  They also add ARIMA and Prophet candidates to the Forecasting page;
+- `shapely` and `geopandas` for real region boundaries;
+- `shap` for the library's KernelExplainer.
 
 ## 2. Frontend
 

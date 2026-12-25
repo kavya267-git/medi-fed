@@ -42,6 +42,7 @@ Requirements: Python 3.12 or newer (3.13 recommended: the results were produced 
 # 1. Backend
 python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r backend/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+pip install -r backend/requirements-optional.txt          # Prophet and statsmodels: the situation report's forecast needs them
 cp backend/.env.example backend/.env                      # defaults are fine for the demo
 python run.py                                             # http://localhost:8000  (API docs at /docs)
 
