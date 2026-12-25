@@ -119,7 +119,8 @@ def test_csv_export_is_stamped_on_top_and_in_every_row_and_audited(app_client):
     response = app_client.get("/api/officer/situation.csv", headers=north)
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
     assert "SIMULATED-situation-report.csv" in response.headers["content-disposition"]
-    lines = response.text.splitlines()
+    assert response.content.startswith(bytes([0xEF, 0xBB, 0xBF]))  # UTF-8 BOM, for Excel
+    lines = response.content.decode("utf-8-sig").splitlines()
     assert lines[0] == f"# {WATERMARK}"
     data = [line for line in lines if not line.startswith("#")]
     assert data[0].startswith("data_flag,")
