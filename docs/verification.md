@@ -54,6 +54,9 @@ completion with in-process nodes, which train the four hospitals one after anoth
 - **X-ray** predicts "No finding" for every image (accuracy 0.60 = the share of negatives). EfficientNet-B3
   is trained from random weights on about 750 64×64 images, which it shrinks to a 2×2 feature map. Expect
   progress only with `XRAY_PRETRAINED=true`, larger images or many more rounds.
+  Checked later (25 Dec 2026, `experiments/results/xray_collapse/`): with 20 rounds it separates the classes
+  (held-out macro-F1 0.731 ± 0.054, 3 seeds); class weights do not remove the early single-class rounds. X-ray
+  is labelled experimental in the app.
 - With the four hospitals as separate processes training in parallel, rounds were faster: EHR 7.2 s, X-ray
   26.2 s.
 

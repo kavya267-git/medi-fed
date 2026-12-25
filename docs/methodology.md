@@ -8,7 +8,7 @@ What each part of the system computes, and what it does not claim.
 | --- | --- | --- | --- |
 | EHR | Adverse in-hospital outcome, binary | TabNet: 3 attention steps, 16-d decision and attention embeddings, sparsemax masks, ghost batch norm, sparsity regulariser | 14 structured features, standardised with fixed clinical reference values |
 | ECG | Beat class N / S / V / F, 4 classes | Three 1-D conv blocks (32, 64, 64) → BiLSTM (64 per direction) → mean pool → linear | 187-sample beat window (125 Hz) |
-| X-ray | Finding present, binary | torchvision EfficientNet-B3 with a 2-way head; optional ImageNet initialisation (`XRAY_PRETRAINED=true`) | Greyscale image replicated to three channels |
+| X-ray (experimental) | Finding present, binary | torchvision EfficientNet-B3 with a 2-way head; optional ImageNet initialisation (`XRAY_PRETRAINED=true`). From random initialisation it predicts one class for its first 4-12 rounds ([experiments/results/xray_collapse](../experiments/results/xray_collapse/README.md)) | Greyscale image replicated to three channels |
 
 EHR features are standardised with fixed reference means and spreads (`ml/ehr/features.py`) instead of
 statistics computed from data, so every hospital preprocesses identically without anyone pooling
@@ -179,7 +179,8 @@ weights them by records explained. No record leaves a hospital.
 the drop in the predicted class's log-odds is recorded for each position.
 
 **X-ray.** Grad-CAM on the last convolutional block when the PyTorch EfficientNet-B3 is active; occlusion
-sensitivity otherwise, labelled as such.
+sensitivity otherwise, labelled as such. An empty map (no region raised the score) is not drawn: the hospital
+agent says "<prediction> predicted, no heat map" instead.
 
 Individual explanations in the UI use a small set of **synthetic reference cases** held by the coordinator,
 generated separately from every hospital partition and never used for training or evaluation. In a

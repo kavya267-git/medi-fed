@@ -164,6 +164,17 @@ export function NotInvitedForPrivacy({ round }) {
   )
 }
 
+/** A model still labelled experimental (X-ray) says so, and why, above its rounds. */
+export function ExperimentalModelNote({ modality }) {
+  const text = MODALITIES[modality]?.experimental
+  if (!text) return null
+  return (
+    <Note tone="warn" title={`${MODALITIES[modality].label} model: experimental`} className="mb-5">
+      {text}
+    </Note>
+  )
+}
+
 const LEFT_OUT = ['DROPPED', 'FAILED', 'UPDATE_REJECTED']
 
 /** Hospitals the round went on without, and why. A late or crashed hospital never holds a round up for good. */
@@ -453,6 +464,7 @@ export default function FederatedLearning() {
           </p>
         )}
       </div>
+      <ExperimentalModelNote modality={modality} />
 
       <AsyncView state={state} what="federated rounds">
         {({ hospitals }) => (

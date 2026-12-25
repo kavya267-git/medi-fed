@@ -93,7 +93,10 @@ export function StartRoundDialog({ modality: initialModality, hospitals, onClose
             id="round-modality"
             value={modality}
             onChange={setModality}
-            options={MODALITY_ORDER.map((m) => ({ value: m, label: `${MODALITIES[m].label} (${MODALITIES[m].name})` }))}
+            options={MODALITY_ORDER.map((m) => ({
+              value: m,
+              label: `${MODALITIES[m].label} (${MODALITIES[m].name}${MODALITIES[m].experimental ? ', experimental' : ''})`,
+            }))}
           />
         </Field>
 

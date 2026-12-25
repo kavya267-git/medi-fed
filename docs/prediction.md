@@ -238,8 +238,12 @@ classifier. Experiment 1f measured the gain on real MIT-BIH records with unseen 
 ## X-ray images (agent 1.4.0; overlay and files from 1.4.1)
 
 **Predict** in the agent also classifies chest X-rays with the global X-ray model (EfficientNet-B3) that the
-hospital kept from its last X-ray round. Choose **Chest X-ray finding** in the model list, then **Open X-ray
-image…** for one image or **Score a folder of X-rays…** for a whole folder.
+hospital kept from its last X-ray round. Choose **Chest X-ray finding (experimental)** in the model list, then
+**Open X-ray image…** for one image or **Score a folder of X-rays…** for a whole folder.
+
+The X-ray model is **experimental**. From random initialisation it answers "No finding" for every image for its
+first 4 to 12 rounds, and the live system and a seeded demo have trained only a few X-ray rounds, so expect
+"No finding predicted, no heat map" (see **Limits** below).
 
 ![The Predict window with a SIMULATED chest X-ray and its Grad-CAM heat map](results/agent_xray_predict.png)
 
@@ -252,9 +256,9 @@ image…** for one image or **Score a folder of X-rays…** for a whole folder.
 - **Output.** "Finding likely (82%)" or "No finding likely (71%)", with the probability of each class
   ("No finding", "Finding present"), shown next to the image and its heat-map overlay.
   - One image: `<file>_xray_predictions.csv` (one row, with the model version, the SIMULATED flag and the
-    disclaimer) and `<file>_gradcam.png` (the overlay) are saved next to the image.
+    disclaimer) and `<file>_gradcam.png` (the overlay, unless the heat map is empty) are saved next to the image.
   - A folder is written to `<folder>_xray_predictions.csv` next to the folder: one row per file with `file`,
-    `prediction`, `confidence`, `p_no_finding`, `p_finding_present`, `method`, `overlay` and `problem`. A file that
+    `prediction`, `confidence`, `p_no_finding`, `p_finding_present`, `method`, `overlay`, `note` and `problem`. A file that
     cannot be read stays in the table with its reason in `problem`.
   - The overlays go to `<folder>_xray_overlays/<file>_gradcam.png` next to the CSV (heat maps for the first 200
     images).
@@ -268,12 +272,21 @@ image…** for one image or **Score a folder of X-rays…** for a whole folder.
     (half the image for images smaller than 32 pixels) is replaced by the image mean, moved 8 pixels at a time, and the fall in the predicted
     class's log-odds is recorded (`analytics/explainability/occlusion.py`).
   - The result always says which of the two was used.
+  - **Empty heat map.** When no region raised the model's score for its answer (usual for a model that answers
+    "No finding" for every image), no all-blue overlay is shown or saved: the window, the CSV's `note` column
+    and the folder summary say "No finding predicted, no heat map" (in general, "<prediction> predicted, no
+    heat map").
 - **Limits.**
   - The X-ray model in this project was trained on **SIMULATED** images, unless the hospital prepared NIH
     ChestX-ray14. The agent says so on every result when the saved model's `local_data_simulated` is true. A
     result on a real radiograph then says nothing about that patient.
   - The federated X-ray model is weak. With FedAvg on the simulated hospitals, macro-F1 was 0.527 ± 0.136 after
     10 rounds, against 0.982 for the centralised upper bound (experiment 1c). It had not converged.
+  - Why it answers "No finding": too few rounds. From random initialisation every run predicted one class for
+    its first 4 to 12 rounds; at round 3 every image was "No finding" on all seeds. After 20 rounds, held-out
+    macro-F1 was 0.731 ± 0.054 (3 seeds, simulated images). Class weights and BatchNorm recalibration did not
+    change the early rounds and were not better at round 20 (0.646 ± 0.119). Chosen on validation data only:
+    `experiments/results/xray_collapse/README.md`.
   - Treat every result as a research output, never as a diagnosis.
 - **Privacy.** The images, the predictions and the heat maps stay on the hospital's computer. Nothing is sent to the
   server. The agent's activity log says so for every image or folder.

@@ -18,7 +18,7 @@ LABELS = {
     "ehr": "EHR adverse outcome",
     "diabetes": "Diabetes",
     "ecg": "ECG heartbeat class",
-    "xray": "Chest X-ray finding",
+    "xray": "Chest X-ray finding (experimental)",
 }
 #: Side, in pixels, of the X-ray and heat-map pictures shown in the window.
 XRAY_DISPLAY = 256
@@ -296,7 +296,8 @@ class PredictWindow:
             "into greyscale and resized to the size of your own X-ray training images, and the global model says "
             "whether a finding is likely. The heat map shows the regions that drove that answer (Grad-CAM, or "
             "occlusion sensitivity when the model does not run on PyTorch). The image and the result stay on this "
-            "computer.",
+            "computer. Experimental: the federated X-ray model needs about 20 rounds before it tells the classes "
+            "apart; with fewer it answers \"No finding\" for every image, with no heat map.",
             style="Muted.TLabel",
             wraplength=680,
         ).pack(anchor="w")
