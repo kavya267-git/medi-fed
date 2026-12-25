@@ -156,4 +156,8 @@ if ($problems) {
 $where = if ($LocalOnly) { 'not published (-LocalOnly)' } else { "published at $Public" }
 $nodes = if ($Hospitals) { $Hospitals -join ', ' } else { 'none on this laptop' }
 Write-Host "OK: API on $Local, $where, hospitals online: $nodes." -ForegroundColor Green
-Write-Host "   From another network (e.g. a phone on mobile data), open the Vercel address and sign in."
+if ($LocalOnly) {
+    Write-Host "   Rehearsal only: nothing is reachable from outside this laptop. Stop with: scripts\live-stop.ps1 -LocalOnly -Port $Port"
+} else {
+    Write-Host "   From another network (e.g. a phone on mobile data), open the Vercel address and sign in."
+}
