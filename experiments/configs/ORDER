@@ -3,6 +3,7 @@
 > Everything in this part was trained and evaluated on real ECG beats from the MIT-BIH Arrhythmia Database, in two settings. **Patient-wise (1e)**: whole patients assigned to hospitals, held-out patients never seen in training (de Chazal DS1 / DS2); this is the realistic setting. **Kaggle export (1d, 2b, 3b, 5b)**: the export has no patient identifiers, so beats from one patient can sit in several hospitals and on both sides of a hospital's train / held-out split; those scores are optimistic compared with the patient-wise setting.
 mitdb_patientwise_baselines
 mitdb_patientwise_rr
+mitdb_patientwise_rr_clipped
 mitbih_ecg_baselines
 mitbih_ecg_noniid
 mitbih_ecg_privacy

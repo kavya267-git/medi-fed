@@ -213,7 +213,9 @@ from its last ECG round. Choose **ECG heartbeat class** in the model list, then 
   drops when the RR inputs are replaced by a regular rhythm: a large drop means the timing, not the shape, drove
   the label.
 - **Limits.** On real MIT-BIH data with unseen patients, this model (FedAvg with RR inputs, experiment 1f) reached
-  macro-F1 0.477, against 0.409 for beat shape alone; S and F beats are still often missed. Treat every label as a
+  macro-F1 0.477, against 0.409 for beat shape alone. 1f fed the RR inputs unclipped; with the clip this model
+  applies (0.2-4.0), the same experiment gives 0.467 ± 0.038, still above beat shape alone on every seed. That
+  second figure is the one that matches the app. S and F beats are still often missed. Treat every label as a
   research output, not a diagnosis. Code: `ml/prediction/ecg.py`; tests: `ml/tests/test_ecg_prediction.py`.
 
 ## RR intervals in the ECG model (agent 1.3.0)
@@ -221,6 +223,10 @@ from its last ECG round. Choose **ECG heartbeat class** in the model list, then 
 The platform's ECG model is now **CNN-BiLSTM+RR**: the beat-shape network of experiments 1a–1e, with each beat's
 pre-RR, post-RR and local average RR (relative to the patient's mean RR) joining the pooled features before the
 classifier. Experiment 1f measured the gain on real MIT-BIH records with unseen patients: macro-F1 0.409 → 0.477.
+1f fed the RR inputs unclipped. The app clips each one to 0.2-4.0 times the record's average RR (49 of MIT-BIH's
+100,666 beats lie outside), and 1f rerun with that clip on the same records, hospitals and seeds gives
+0.467 ± 0.038 (`experiments/results/mitdb_patientwise_rr_clipped`). That rerun is the one that matches the app;
+1f's 0.477 stays as reported.
 
 - **Data files.** `ecg/train.npz` and `val.npz` may hold an `rr` array ([n, 3]) next to `signals` and `labels`.
   - `scripts/prepare_real_data.py ecg --mitdb <folder>` builds them from the PhysioNet MIT-BIH Arrhythmia Database

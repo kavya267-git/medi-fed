@@ -1,0 +1,68 @@
+{
+  "config": {
+    "description": "Added in the final check (December 2026), after 1f had been reported. Since 37a878d the app clips each RR input to 0.2-4.0 times the record's average RR (ml/ecg/preprocess.py, RR_RANGE); 1f was run before that, on the raw values. In MIT-BIH, 49 of the 100,666 beats (records 201, 207, 208 and 232) have an RR input above 4.0, up to 103, and none is below 0.2. This run is identical to 1f (the same records, hospitals, seeds 0-2, rounds, model CNN-BiLSTM+RR, training order and evaluation) except that the RR inputs are clipped. 1f stays as reported and is not replaced; this run is the setting that matches the app.\n",
+    "dataset": {
+      "modality": "ecg",
+      "source": "mitdb",
+      "csv": [],
+      "scale": 1.0,
+      "max_records": null,
+      "mitdb_dir": "data/raw/mitdb",
+      "rr_features": true,
+      "rr_clip": true
+    },
+    "partition": {
+      "scheme": "records",
+      "alpha": null,
+      "val_fraction": 0.25
+    },
+    "training": {
+      "rounds": 20,
+      "local_epochs": 2,
+      "batch_size": 32,
+      "learning_rate": 0.003,
+      "class_weighting": "none",
+      "proximal_mu": 0.0,
+      "missingness": null
+    },
+    "dp": {
+      "enabled": false,
+      "clip_norm": 1.0,
+      "noise_multiplier": 0.0,
+      "delta": 1e-05
+    },
+    "methods": [
+      "local",
+      "fedavg",
+      "centralised"
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "target_f1": 0.8,
+    "variants": [
+      {
+        "label": "default"
+      }
+    ],
+    "round_id_name": "mitdb_patientwise_baselines",
+    "diagnostic_clip": null,
+    "title": "1f, with RR inputs clipped as in the app: ECG, PhysioNet MIT-BIH Arrhythmia Database (DS1 / DS2)",
+    "model": {
+      "architecture": "CNN-BiLSTM+RR"
+    },
+    "paired_with": "mitdb_patientwise_baselines",
+    "name": "mitdb_patientwise_rr_clipped",
+    "config_file": "mitdb_patientwise_rr_clipped.yaml"
+  },
+  "environment": {
+    "fl_healthcare": "1.1.0",
+    "python": "3.13.2",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.5.4",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cpu_threads": 5
+  }
+}

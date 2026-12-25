@@ -73,3 +73,24 @@ for the project owner to decide.
    without DP or on ECG (DP reporting, EHR imputation), so the likely cause is floating-point
    non-determinism in multi-threaded PyTorch CPU training (as in item 3). 3c's DP rows are compared with
    3c's own reference.
+
+9. **1f was run on raw RR inputs; the app clips them.** Since `37a878d` the platform clips each RR input to
+   0.2-4.0 times the record's average RR. 51 RR values, in 49 of MIT-BIH's 100,666 beats (records 201,
+   207, 208 and 232), lie above 4.0; none lies below 0.2. 1f was run before the clip. It stays as reported,
+   and its config says `rr_clip: false`.
+
+   In the final check (December 2026), 1f was rerun with the clip: "1f, with RR inputs clipped as in the
+   app", above. Everything else was the same: records, hospitals, seeds, training order and evaluation.
+
+   | FedAvg | 1f (raw RR) | 1f with the clip |
+   | --- | --- | --- |
+   | Macro-F1 | 0.477 ± 0.013 | 0.467 ± 0.038 |
+   | Se S | 0.190 ± 0.029 | 0.158 ± 0.029 |
+   | Paired Δ macro-F1 over 1e | +0.068 ± 0.010 | +0.057 ± 0.031 |
+
+   - With the clip, FedAvg is still above 1e on every seed.
+   - Per seed, the clip moved FedAvg macro-F1 by -0.043, +0.027 and -0.015 (seeds 0-2): the mean is close
+     and the spread is wider.
+   - **The clipped rerun, not 1f, is the setting that matches the app.**
+   - Its seed 2 FedAvg run took 15,842 s of wall-clock time, against 962-2,081 s for the other seeds; as in
+     item 6, this affects only wall-clock time, which is not reported.
