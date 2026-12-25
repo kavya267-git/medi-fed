@@ -7,3 +7,7 @@ numpy==2.5.4
 pandas==3.1.0
 scikit-learn==1.9.1
 requests==2.34.2
+# Secure aggregation: X25519 key agreement and ChaCha20 masks (analytics/privacy/secure_aggregation.py).
+cryptography==50.0.2
+# Chest X-ray images (torchvision needs Pillow; pinned to the coordinator's version).
+Pillow==13.0.0
