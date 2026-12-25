@@ -37,6 +37,7 @@ Hospital D ── local training ──┘    (weights, sample counts, summary m
 
 Requirements: Python 3.12 or newer (3.13 recommended: the results were produced on 3.13.2) and Node.js 20.19+
 (or 22.12+). The Python packages are pinned to the exact versions behind the results.
+Teammates on Windows, macOS or Linux: [docs/TEAM_SETUP.md](docs/TEAM_SETUP.md) does all of this with one command.
 
 ```bash
 # 1. Backend
@@ -99,6 +100,7 @@ The PyTorch model tests are skipped automatically when PyTorch is not installed.
 
 ## Documentation
 
+- [docs/TEAM_SETUP.md](docs/TEAM_SETUP.md) - for teammates: one-command setup and start, branches and pull requests, joining the live system as a hospital
 - [docs/setup.md](docs/setup.md) - installation, configuration, Supabase, real datasets, external nodes, deployment
 - [docs/multi-machine.md](docs/multi-machine.md) - coordinator on one laptop, hospitals on others: network, firewall, demo script
 - [docs/hospital-onboarding.md](docs/hospital-onboarding.md) - how a hospital registers, gets approved and connects its own computer with the MediFed Hospital Agent
