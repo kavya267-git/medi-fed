@@ -16,6 +16,7 @@ from .settings import load_settings, load_token, save_settings, save_token, toke
 
 LABELS = {"ehr": "EHR", "ecg": "ECG", "xray": "X-ray", "diabetes": "Diabetes"}
 BRAND = "#24489a"
+SERVER_HINT = "Your coordinator's address, e.g. https://<machine>.<tailnet>.ts.net. It comes with your node token."
 
 
 def check_notes(result: dict) -> str:
@@ -65,9 +66,13 @@ class AgentWindow:
         form.pack(fill="x")
         form.columnconfigure(1, weight=1)
 
-        ttk.Label(form, text="Server").grid(row=0, column=0, sticky="w", pady=4)
+        ttk.Label(form, text="Server").grid(row=0, column=0, sticky="nw", pady=4)
         self.server = tk.StringVar(value=server)
-        ttk.Entry(form, textvariable=self.server).grid(row=0, column=1, columnspan=2, sticky="ew", pady=4)
+        server_box = ttk.Frame(form)
+        server_box.grid(row=0, column=1, columnspan=2, sticky="ew", pady=4)
+        server_box.columnconfigure(0, weight=1)
+        ttk.Entry(server_box, textvariable=self.server).grid(row=0, column=0, sticky="ew")
+        ttk.Label(server_box, text=SERVER_HINT, style="Muted.TLabel").grid(row=1, column=0, sticky="w")
 
         ttk.Label(form, text="Node token").grid(row=1, column=0, sticky="w", pady=4)
         self.token = tk.StringVar(value=load_token(server) or "")

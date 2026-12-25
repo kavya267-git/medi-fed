@@ -60,6 +60,8 @@ class AgentSession:
         """The hospital this token belongs to. Built-in demo hospitals (hospital_a-d) need their id as well."""
         from ml.training.http_transport import InsecureServerError, check_server_url
 
+        if not (server or "").strip():
+            raise AgentError("Enter the server address your coordinator sent you (it starts with https://).")
         try:
             server = check_server_url(server)
         except InsecureServerError as exc:

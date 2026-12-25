@@ -47,6 +47,14 @@ def test_identify_refuses_bad_input_before_any_request():
         session.identify("ftp://x", TOKEN)
     with pytest.raises(AgentError, match="token"):
         session.identify("https://x.example", "  ")
+    with pytest.raises(AgentError, match="server address your coordinator sent you"):
+        session.identify("  ", TOKEN)
+
+
+def test_no_coordinator_address_is_built_into_the_source():
+    from medifed_agent import defaults
+
+    assert defaults.DEFAULT_SERVER == ""
 
 
 def test_sample_data_is_simulated_and_passes_the_local_check(agent_home):
