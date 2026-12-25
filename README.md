@@ -35,12 +35,13 @@ Hospital D ── local training ──┘    (weights, sample counts, summary m
 
 ## Quick start (demo mode, no external services)
 
-Requirements: Python 3.10+ and Node.js 20.19+ (or 22.12+).
+Requirements: Python 3.12 or newer (3.13 recommended: the results were produced on 3.13.2) and Node.js 20.19+
+(or 22.12+). The Python packages are pinned to the exact versions behind the results.
 
 ```bash
 # 1. Backend
 python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
 cp backend/.env.example backend/.env                      # defaults are fine for the demo
 python run.py                                             # http://localhost:8000  (API docs at /docs)
 

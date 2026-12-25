@@ -47,13 +47,19 @@ Simulated data is labelled as such everywhere; it is fictional and says nothing 
 **Reproduce.**
 
 ```bash
-pip install -r backend/requirements.txt matplotlib pyyaml
+# Python 3.13; the exact package versions behind these results (also installs matplotlib, pyyaml and wfdb):
+pip install -r backend/requirements-dev.txt -r backend/requirements-optional.txt --extra-index-url https://download.pytorch.org/whl/cpu
 python scripts/run_experiment.py experiments/configs/sim_*.yaml
 MITBIH_DIR=/path/to/kaggle/heartbeat python scripts/run_experiment.py experiments/configs/mitbih_*.yaml
+python scripts/run_experiment.py experiments/configs/mitdb_*.yaml        # PhysioNet mitdb records in data/raw/mitdb
+python -m experiments.pima                                                # Part A2 (its own entry point)
+python -m experiments.forecasting experiments/configs/surveillance_forecasting.yaml   # Part C (its own entry point)
 python scripts/run_experiment.py --report        # rebuild this file only
 ```
 
-The software versions of each run are in `experiments/results/<experiment>/config.json`.
+`scripts/run_experiment.py` runs the federated-learning configs only; give PIMA and forecasting to their own
+entry points above. The software versions of each run are in `experiments/results/<experiment>/config.json`;
+`experiments/environment.txt` lists the whole environment the reported runs used.
 
 ## Run time
 

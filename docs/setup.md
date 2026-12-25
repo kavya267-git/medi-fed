@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Python 3.10 or newer
+- Python 3.12 or newer; 3.13 recommended (the reported results were produced on 3.13.2)
 - Node.js 20.19+ or 22.12+ (required by Vite 8)
 - About 3 GB of disk for PyTorch (optional - see below)
 
@@ -11,7 +11,7 @@
 ```bash
 python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
 cp backend/.env.example backend/.env
 python run.py
 ```
@@ -21,9 +21,9 @@ mode it creates a SQLite database in `backend/var/`, generates the simulated hos
 `data/hospitals/`, initialises version 0 of each model in `ml/checkpoints/` and loads simulated
 surveillance data.
 
-**CPU-only PyTorch** is enough and much smaller:
-`pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu`, then install the rest of
-`backend/requirements.txt`.
+**Pinned versions.** `backend/requirements*.txt` pin every direct dependency to the version the reported
+results were produced with; `experiments/environment.txt` records the whole environment. The
+`--extra-index-url` above fetches the CPU-only PyTorch build, which is enough and much smaller.
 
 **Without PyTorch** the server still runs. Leave `ML_BACKEND=auto` and the NumPy stand-in models are used
 and labelled on every screen. Set `ML_BACKEND=pytorch` if you would rather the server refuse to train than

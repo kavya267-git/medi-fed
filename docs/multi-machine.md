@@ -34,13 +34,12 @@ prints starts with the hospital's name.
 ## 0. The day before (all three laptops)
 
 1. Copy the **same** version of the project folder to each laptop (same git commit, or one zip).
-2. Install Python 3.10+ and, in the project folder:
+2. Install Python 3.13 (3.12 or newer works) and, in the project folder:
 
    ```powershell
    python -m venv .venv
    .venv\Scripts\activate
-   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-   pip install -r backend/requirements.txt
+   pip install -r backend/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
    ```
 
    Install PyTorch on **all three** laptops: every machine must use the same model backend (section 6). It is
