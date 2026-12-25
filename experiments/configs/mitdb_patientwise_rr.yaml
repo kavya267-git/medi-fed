@@ -20,6 +20,9 @@ dataset:
   source: mitdb
   mitdb_dir: data/raw/mitdb
   rr_features: true
+  # Run on the raw RR values, before the platform clipped them to 0.2-4.0 times the record's average
+  # (49 of the 100,666 beats lie above 4.0). Kept unclipped so that the reported results still reproduce.
+  rr_clip: false
 model: {architecture: "CNN-BiLSTM+RR"}
 partition: {scheme: records}
 training: {rounds: 20}

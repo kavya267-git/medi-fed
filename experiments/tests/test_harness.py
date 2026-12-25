@@ -123,6 +123,29 @@ def test_every_ecg_config_names_its_model():
     }
 
 
+def test_rr_inputs_stay_raw_only_where_the_config_says_so(monkeypatch):
+    """1f was run before RR inputs were clipped to RR_RANGE; its config says so, and only then are they left raw."""
+    from types import SimpleNamespace
+
+    import yaml
+
+    from ml.ecg import preprocess
+
+    beats = np.random.default_rng(0).normal(size=(3, preprocess.ECG_BEAT_LENGTH))
+    rows = np.concatenate([beats, [[0.1, 5.0, 1.0]] * 3], axis=1).astype(np.float32)
+    seen = []
+    monkeypatch.setitem(
+        harness.RUNNERS, "fedavg", lambda s, p, seed: seen.append(preprocess.prepare_ecg_input(rows)[0, -3:].tolist())
+    )
+    path = harness.ROOT / "experiments" / "configs" / "mitdb_patientwise_rr.yaml"
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    ecg = SimpleNamespace(modality="ecg")
+    harness.run_method("fedavg", {"dataset": config["dataset"], "model": config["model"]}, ecg, 0)
+    harness.run_method("fedavg", {"dataset": {"modality": "ecg"}, "model": config["model"]}, ecg, 0)
+    assert seen == [pytest.approx([0.1, 5.0, 1.0]), pytest.approx([0.2, 4.0, 1.0])]
+    assert preprocess.RR_RANGE == (0.2, 4.0)
+
+
 def test_rr_features_are_relative_to_the_record_mean():
     from experiments.mitdb import rr_features
 

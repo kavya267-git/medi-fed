@@ -37,6 +37,7 @@ import shutil
 import sys
 import time
 from collections import defaultdict
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
@@ -606,6 +607,25 @@ def run_centralised(config: dict, partition: Partition, seed: int) -> List[dict]
 RUNNERS = {"local": run_local, "fedavg": run_fedavg, "centralised": run_centralised}
 
 
+@contextmanager
+def rr_inputs(dataset: dict):
+    """RR-interval inputs as the experiment was run: clipped to the platform's range unless ``rr_clip`` is false.
+
+    The platform clips RR inputs to ``ml.ecg.preprocess.RR_RANGE`` (0.2-4.0 times the record's average). 1f was
+    run before that clip existed, on the raw values (49 of the 100,666 MIT-BIH beats lie above 4.0), and its
+    config says so, so that it still reproduces.
+    """
+    from ml.ecg import preprocess
+
+    saved = preprocess.RR_RANGE
+    if dataset.get("rr_clip", True) is False:
+        preprocess.RR_RANGE = (-math.inf, math.inf)
+    try:
+        yield
+    finally:
+        preprocess.RR_RANGE = saved
+
+
 def run_method(method: str, settings: dict, partition: Partition, seed: int) -> List[dict]:
     """Run one method, with the model named in ``settings["model"]`` if it is not the platform's default.
 
@@ -613,15 +633,16 @@ def run_method(method: str, settings: dict, partition: Partition, seed: int) -> 
     became CNN-BiLSTM+RR; their configs name it so that they still train the model they report.
     """
     architecture = (settings.get("model") or {}).get("architecture")
-    if not architecture:
-        return RUNNERS[method](settings, partition, seed)
-    from ml.ecg.cnn_bilstm import CNNBiLSTMAdapter, CNNBiLSTMRRAdapter
+    with rr_inputs(settings.get("dataset") or {}):
+        if not architecture:
+            return RUNNERS[method](settings, partition, seed)
+        from ml.ecg.cnn_bilstm import CNNBiLSTMAdapter, CNNBiLSTMRRAdapter
 
-    adapters = {"CNN-BiLSTM": CNNBiLSTMAdapter, "CNN-BiLSTM+RR": CNNBiLSTMRRAdapter}
-    if architecture not in adapters or partition.modality != "ecg":
-        raise ValueError(f"Unknown experiment model '{architecture}' for {partition.modality}")
-    with adapter_override("ecg", adapters[architecture]()):
-        return RUNNERS[method](settings, partition, seed)
+        adapters = {"CNN-BiLSTM": CNNBiLSTMAdapter, "CNN-BiLSTM+RR": CNNBiLSTMRRAdapter}
+        if architecture not in adapters or partition.modality != "ecg":
+            raise ValueError(f"Unknown experiment model '{architecture}' for {partition.modality}")
+        with adapter_override("ecg", adapters[architecture]()):
+            return RUNNERS[method](settings, partition, seed)
 
 
 # ===================================================================== driver
