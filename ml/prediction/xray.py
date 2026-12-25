@@ -50,6 +50,9 @@ EMPTY_HEATMAP_NOTE = (
     "the heat map is empty: no region raised the model's score for this answer, so the model's output hardly "
     "depends on this image"
 )
+#: Shown, and written to the CSV, instead of an overlay when the heat map is empty: an all-blue overlay would look
+#: like a result. With the experimental X-ray model this is usually "No finding predicted, no heat map".
+NO_HEATMAP = "{prediction} predicted, no heat map"
 
 PathLike = Union[str, Path]
 
@@ -249,8 +252,8 @@ class XrayPredictor:
             heatmap = np.clip(np.asarray(cam["heatmap"], dtype=np.float64), 0.0, 1.0)
             method = f"{GRADCAM_METHOD} (layer {cam['layer']}, {cam['layer_resolution'][0]}x{cam['layer_resolution'][1]} map)"
             if not heatmap.any():
-                method += f"; {EMPTY_HEATMAP_NOTE}"
-            return {"heatmap": heatmap, "method": method, "kind": "Grad-CAM"}
+                method = f"{method.rstrip('.')}; {EMPTY_HEATMAP_NOTE}"
+            return {"heatmap": heatmap, "method": method, "kind": "Grad-CAM", "empty": not heatmap.any()}
         height, width = image.shape
         patch = max(2, min(OCCLUSION_PATCH, min(height, width) // 2))
         stride = max(1, patch // 2)
@@ -265,12 +268,14 @@ class XrayPredictor:
             "which this computer is not using."
         )
         if not heatmap.any():
-            method += f"; {EMPTY_HEATMAP_NOTE}"
-        return {"heatmap": heatmap, "method": method, "kind": "occlusion"}
+            method = f"{method.rstrip('.')}; {EMPTY_HEATMAP_NOTE}"
+        return {"heatmap": heatmap, "method": method, "kind": "occlusion", "empty": not heatmap.any()}
 
     def predict_one(self, image: np.ndarray) -> dict:
         result = self.predict(image)[0]
         result["explanation"] = self.explain(image, result["class_index"])
+        # Empty heat map: say so, instead of an overlay that would look like a result.
+        result["heatmap_note"] = NO_HEATMAP.format(prediction=result["prediction"]) if result["explanation"]["empty"] else ""
         result["headline"] = headline(result)
         result["model"] = self.model_summary()
         result["disclaimer"] = DISCLAIMER
@@ -278,21 +283,25 @@ class XrayPredictor:
 
     def predict_file(self, path: PathLike, out_dir: Optional[PathLike] = None) -> dict:
         """Classify one image file and save the results next to it (or in ``out_dir``):
-        ``<file>_xray_predictions.csv`` (one row) and ``<file>_gradcam.png`` (the heat-map overlay).
-        Returns the result with ``csv_path``, ``overlay_path`` and the image it read."""
+        ``<file>_xray_predictions.csv`` (one row) and ``<file>_gradcam.png`` (the heat-map overlay; not written
+        when the heat map is empty, and the CSV's ``note`` says so instead).
+        Returns the result with ``csv_path``, ``overlay_path`` (None without an overlay) and the image it read."""
         path = Path(path)
         folder = Path(out_dir) if out_dir is not None else path.parent
         folder.mkdir(parents=True, exist_ok=True)
         image = read_image(path, self.size)
         result = self.predict_one(image)
-        overlay = overlay_png(image, result["explanation"]["heatmap"], folder / f"{path.stem}_gradcam.png")
+        overlay = None
+        if not result["explanation"]["empty"]:
+            overlay = overlay_png(image, result["explanation"]["heatmap"], folder / f"{path.stem}_gradcam.png")
         row = {
             "file": path.name,
             "prediction": result["prediction"],
             "confidence": round(result["confidence"], 4),
             **{_column(name): round(p, 4) for name, p in result["probabilities"].items()},
             "method": result["explanation"]["kind"],
-            "overlay": overlay.name,
+            "overlay": overlay.name if overlay else "",
+            "note": result["heatmap_note"],
             "model_version": result["model"]["version"],
             "trained_on_simulated_data": result["model"]["trained_on_simulated_data"],
             "disclaimer": DISCLAIMER,
@@ -313,11 +322,11 @@ class XrayPredictor:
     def score(self, paths: Union[PathLike, Sequence[PathLike]], overlay_dir: Optional[PathLike] = None) -> tuple:
         """Classify every image. Returns ``(table, summary)``; the table has one row per file (unreadable files
         included, with a ``problem``), ready to save as CSV. With ``overlay_dir``, each image's heat-map overlay is
-        written there as PNG."""
+        written there as PNG, except where the heat map is empty: there the ``note`` says so instead."""
         read, problems = read_images(paths, self.size)
         if overlay_dir is not None:
             Path(overlay_dir).mkdir(parents=True, exist_ok=True)
-        rows, methods = [], set()
+        rows, methods, without_heat_map = [], set(), 0
         results = self.predict(np.stack([img for _, img in read])) if read else []
         for k, ((path, image), result) in enumerate(zip(read, results)):
             row = {
@@ -327,22 +336,26 @@ class XrayPredictor:
                 **{_column(name): round(p, 4) for name, p in result["probabilities"].items()},
                 "method": "",
                 "overlay": "",
+                "note": "",
                 "problem": "",
             }
             if k < MAX_EXPLAINED_IMAGES:
                 explanation = self.explain(image, result["class_index"])
                 row["method"] = explanation["kind"]
                 methods.add(explanation["method"])
-                if overlay_dir is not None:
+                if explanation["empty"]:
+                    row["note"] = NO_HEATMAP.format(prediction=result["prediction"])
+                    without_heat_map += 1
+                elif overlay_dir is not None:
                     target = Path(overlay_dir) / f"{path.stem}_gradcam.png"
                     overlay_png(image, explanation["heatmap"], target)
                     row["overlay"] = target.name
             rows.append(row)
         for path, message in problems:
             rows.append({"file": path.name, "prediction": "", "confidence": "", "method": "", "overlay": "",
-                         "problem": message})
+                         "note": "", "problem": message})
         columns = ["file", "prediction", "confidence", *[_column(n) for n in self.class_names], "method", "overlay",
-                   "problem"]
+                   "note", "problem"]
         table = pd.DataFrame(rows, columns=columns)
         counts = {name: int(sum(r["prediction"] == name for r in results)) for name in self.class_names}
         summary = {
@@ -350,6 +363,7 @@ class XrayPredictor:
             "unreadable": len(problems),
             "counts": counts,
             "explained": min(len(read), MAX_EXPLAINED_IMAGES),
+            "without_heat_map": without_heat_map,
             "methods": sorted(methods),
             "image_size": list(self.size),
             "model": self.model_summary(),
@@ -361,6 +375,8 @@ class XrayPredictor:
 def describe_summary(summary: dict) -> str:
     parts = [f"{n} {name.lower()}" for name, n in summary["counts"].items()]
     text = f"{summary['images']} image(s): " + ", ".join(parts)
+    if summary.get("without_heat_map"):
+        text += f"; {summary['without_heat_map']} without a heat map (empty)"
     if summary["unreadable"]:
         text += f"; {summary['unreadable']} could not be read"
     return text

@@ -111,7 +111,9 @@ def test_scores_a_folder_and_writes_the_table_and_overlays(setup, tmp_path):
     assert summary["images"] == len(images) and summary["unreadable"] == 1
     assert sum(summary["counts"].values()) == len(images)
     assert summary["model"]["trained_on_simulated_data"] is True and summary["disclaimer"] == DISCLAIMER
-    assert len(list(overlays.glob("*_gradcam.png"))) == len(images)
+    # One overlay per image, except where the heat map is empty (then the note says so instead).
+    assert len(list(overlays.glob("*_gradcam.png"))) == len(images) - summary["without_heat_map"]
+    assert (scored["note"] != "").sum() == summary["without_heat_map"]
     assert "4 image(s)" in describe_summary(summary)
 
 
@@ -183,13 +185,17 @@ def test_predict_file_writes_the_csv_and_the_gradcam_png_next_to_the_image(setup
     predictor = XrayPredictor(load_xray_model(models_dir), training_image_size(data_dir))
     result = predictor.predict_file(source)
     assert result["csv_path"] == tmp_path / "in" / "chest_0_xray_predictions.csv"
-    assert result["overlay_path"] == tmp_path / "in" / "chest_0_gradcam.png"
     row = pd.read_csv(result["csv_path"]).iloc[0]
     assert row["file"] == "chest_0.png" and row["prediction"] in predictor.class_names
     assert abs(row["p_no_finding"] + row["p_finding_present"] - 1) < 1e-3
     assert bool(row["trained_on_simulated_data"]) and row["disclaimer"] == DISCLAIMER
-    with Image.open(result["overlay_path"]) as overlay:
-        assert overlay.size == images[0].shape[::-1] and overlay.mode == "RGB"
+    # The briefly trained model may give an empty map; both cases are pinned down by the two tests below.
+    if result["explanation"]["empty"]:
+        assert result["overlay_path"] is None and not (tmp_path / "in" / "chest_0_gradcam.png").exists()
+    else:
+        assert result["overlay_path"] == tmp_path / "in" / "chest_0_gradcam.png"
+        with Image.open(result["overlay_path"]) as overlay:
+            assert overlay.size == images[0].shape[::-1] and overlay.mode == "RGB"
 
 
 def test_an_empty_heat_map_is_said_to_be_empty(setup, monkeypatch):
@@ -206,7 +212,51 @@ def test_an_empty_heat_map_is_said_to_be_empty(setup, monkeypatch):
     assert not explanation["heatmap"].any() and xray.EMPTY_HEATMAP_NOTE in explanation["method"]
     monkeypatch.undo()
     real = predictor.explain(images[0], predictor.predict(images[0])[0]["class_index"])
-    assert (xray.EMPTY_HEATMAP_NOTE in real["method"]) == (not real["heatmap"].any())
+    assert (xray.EMPTY_HEATMAP_NOTE in real["method"]) == (not real["heatmap"].any()) == real["empty"]
+
+
+def test_an_empty_heat_map_gives_a_note_instead_of_an_overlay(setup, tmp_path, monkeypatch):
+    """No all-blue overlay is saved for an empty heat map; the result, the CSV and the summary say
+    "<prediction> predicted, no heat map" instead ("No finding predicted, no heat map" for the usual case)."""
+    import ml.prediction.xray as xray
+
+    models_dir, data_dir, images, _ = setup
+    predictor = XrayPredictor(load_xray_model(models_dir), training_image_size(data_dir))
+    blank = np.zeros(images[0].shape)
+    monkeypatch.setattr(xray, "grad_cam", lambda *a, **k: {"heatmap": blank, "layer": "x", "layer_resolution": [8, 8]})
+    monkeypatch.setattr(xray, "occlusion_image", lambda *a, **k: {"importance": blank})
+    assert xray.NO_HEATMAP.format(prediction="No finding") == "No finding predicted, no heat map"
+
+    folder = _write_pngs(tmp_path / "ward", images[:2])
+    result = predictor.predict_file(folder / "chest_0.png", out_dir=tmp_path / "out")
+    assert result["explanation"]["empty"] and result["overlay_path"] is None
+    assert result["heatmap_note"] == f"{result['prediction']} predicted, no heat map"
+    assert not list((tmp_path / "out").glob("*.png"))
+    row = pd.read_csv(result["csv_path"], keep_default_na=False).iloc[0]
+    assert row["overlay"] == "" and row["note"] == result["heatmap_note"]
+
+    overlays = tmp_path / "overlays"
+    table, summary = predictor.score(folder, overlay_dir=overlays)
+    assert summary["without_heat_map"] == 2 and not list(overlays.glob("*.png"))
+    assert list(table["note"]) == [f"{p} predicted, no heat map" for p in table["prediction"]]
+    assert "2 without a heat map" in describe_summary(summary)
+
+
+def test_a_heat_map_with_content_is_saved_as_an_overlay(setup, tmp_path, monkeypatch):
+    import ml.prediction.xray as xray
+
+    models_dir, data_dir, images, _ = setup
+    predictor = XrayPredictor(load_xray_model(models_dir), training_image_size(data_dir))
+    spot = np.zeros(images[0].shape)
+    spot[2:6, 2:6] = 1.0
+    monkeypatch.setattr(xray, "grad_cam", lambda *a, **k: {"heatmap": spot, "layer": "x", "layer_resolution": [8, 8]})
+    monkeypatch.setattr(xray, "occlusion_image", lambda *a, **k: {"importance": spot})
+    folder = _write_pngs(tmp_path / "ward", images[:1])
+    result = predictor.predict_file(folder / "chest_0.png")
+    assert not result["explanation"]["empty"] and result["heatmap_note"] == ""
+    assert result["overlay_path"] == folder / "chest_0_gradcam.png" and result["overlay_path"].exists()
+    row = pd.read_csv(result["csv_path"], keep_default_na=False).iloc[0]
+    assert row["overlay"] == "chest_0_gradcam.png" and row["note"] == ""
 
 
 def test_grad_cam_on_a_small_dummy_model():

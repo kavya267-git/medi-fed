@@ -338,11 +338,13 @@ class PredictWindow:
             from ml.prediction.xray import image_png, overlay_png
 
             predictor = self.session.xray_predictor(folder)
-            # Writes <file>_xray_predictions.csv and <file>_gradcam.png next to the image.
+            # Writes <file>_xray_predictions.csv and, unless the heat map is empty, <file>_gradcam.png next to the image.
             result = predictor.predict_file(source)
             image = result["image"]
             shown = image_png(image, tmp / "xray.png", XRAY_DISPLAY)
-            heat = overlay_png(image, result["explanation"]["heatmap"], tmp / "gradcam.png", XRAY_DISPLAY)
+            heat = None  # an empty heat map is said in words, not shown as an all-blue overlay
+            if not result["explanation"]["empty"]:
+                heat = overlay_png(image, result["explanation"]["heatmap"], tmp / "gradcam.png", XRAY_DISPLAY)
             return result, shown, heat, predictor.size
 
         def done(result, error):
@@ -352,28 +354,41 @@ class PredictWindow:
                 return
             outcome, shown, heat, size = result
             self.xray_result = outcome
-            self._show_pictures(shown, heat)
+            self._show_pictures(shown, heat, outcome["heatmap_note"])
             self._render_xray(outcome, source, size)
             self.log(f"X-ray {source.name} classified on this computer ({outcome['explanation']['kind']}); "
                      "nothing was sent")
 
         self.run_in_background(work, done)
 
-    def _show_pictures(self, *pngs) -> None:
-        self.xray_pictures = [tk.PhotoImage(file=str(png)) for png in pngs]
-        for label, picture in zip(getattr(self, "xray_labels", []), self.xray_pictures):
-            label.configure(image=picture, width=XRAY_DISPLAY, height=XRAY_DISPLAY)
+    def _show_pictures(self, shown: Path, heat: Optional[Path], no_heat_text: str = "") -> None:
+        """The X-ray, and beside it the heat-map overlay or, when the heat map is empty, ``no_heat_text``."""
+        self.xray_pictures = [tk.PhotoImage(file=str(png)) for png in (shown, heat) if png is not None]
+        labels = getattr(self, "xray_labels", [])
+        if labels:
+            labels[0].configure(image=self.xray_pictures[0], text="", width=XRAY_DISPLAY, height=XRAY_DISPLAY)
+        if len(labels) > 1:
+            if heat is not None:
+                labels[1].configure(image=self.xray_pictures[1], text="", width=XRAY_DISPLAY, height=XRAY_DISPLAY)
+            else:  # text-sized again: without an image, a Label's width and height count characters and lines
+                labels[1].configure(image="", text=no_heat_text, wraplength=XRAY_DISPLAY - 16,
+                                    width=XRAY_DISPLAY // 8, height=XRAY_DISPLAY // 16)
 
     def _render_xray(self, result: dict, source: Path, size) -> None:
         lines = [f"Image: {source.name}, read as {size[1]}x{size[0]} greyscale (the size of your X-ray training images)."]
         lines.append("Probabilities:")
         for name, p in result["probabilities"].items():
             lines.append(f"   • {name}: {p:.0%}")
-        lines.append(f"\nHeat map: {result['explanation']['method']}.")
-        lines.append("Jet colours: red marks the regions that pushed the model most towards its answer, blue the least; "
-                     "they are not an outline of a lesion.")
+        method = result["explanation"]["method"].rstrip(".")
+        if result.get("heatmap_note"):
+            lines.append(f"\n{result['heatmap_note']}. {method[:1].upper()}{method[1:]}.")
+        else:
+            lines.append(f"\nHeat map: {method}.")
+            lines.append("Jet colours: red marks the regions that pushed the model most towards its answer, blue the "
+                         "least; they are not an outline of a lesion.")
         if result.get("csv_path"):
-            lines.append(f"Saved next to the image: {Path(result['csv_path']).name} and {Path(result['overlay_path']).name}.")
+            saved = [Path(result["csv_path"]).name] + ([Path(result["overlay_path"]).name] if result.get("overlay_path") else [])
+            lines.append(f"Saved next to the image: {' and '.join(saved)}.")
         model = result["model"]
         lines.append(f"Model: {model.get('architecture')} v{model.get('version')} from {model.get('round_id')}.")
         if model.get("trained_on_simulated_data"):
@@ -416,8 +431,11 @@ class PredictWindow:
             lines.append(f"\nAll results written to:\n{target}\nHeat-map overlays in:\n{overlays}")
             if summary["explained"] < summary["images"]:
                 lines.append(f"Heat maps were made for the first {summary['explained']} images only.")
+            if summary.get("without_heat_map"):
+                lines.append(f"{summary['without_heat_map']} image(s) have no heat map because it was empty (the 'note' "
+                             "column says so); no overlay is saved for them.")
             for method in summary["methods"]:
-                lines.append(f"Heat map: {method}.")
+                lines.append(f"Heat map: {method.rstrip('.')}.")
             model = summary["model"]
             lines.append(f"Model: {model.get('architecture')} v{model.get('version')} from {model.get('round_id')}.")
             if model.get("trained_on_simulated_data"):
@@ -433,7 +451,7 @@ class PredictWindow:
             variable.set("")
         for label in getattr(self, "xray_labels", []):
             if label.winfo_exists():
-                label.configure(image="", width=XRAY_DISPLAY // 8, height=XRAY_DISPLAY // 16)
+                label.configure(image="", text="", width=XRAY_DISPLAY // 8, height=XRAY_DISPLAY // 16)
         self.xray_pictures = []
         self._show("", "", None)
 
