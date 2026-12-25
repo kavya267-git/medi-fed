@@ -2,6 +2,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\live-start.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\live-start.ps1 -Hospitals hospital_a,hospital_c
+#   powershell -ExecutionPolicy Bypass -File scripts\live-start.ps1 -LocalOnly    # rehearsal: no Funnel, nothing public
 #
 # Starts the API (python run.py, settings from backend\.env), publishes it with Tailscale Funnel, starts the
 # built-in hospital nodes listed in -Hospitals on this laptop, and ends with a health check that prints OK or
@@ -11,12 +12,13 @@
 
 param(
     [string[]]$Hospitals = @('hospital_a', 'hospital_b', 'hospital_c', 'hospital_d'),
-    [int]$Port = 8000
+    [int]$Port = 8000,
+    [switch]$LocalOnly
 )
 
 $ErrorActionPreference = 'Stop'
 # 'powershell -File' hands -Hospitals a,b over as one string: split it.
-$Hospitals = @($Hospitals | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })
+$Hospitals = @($Hospitals | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ -and $_ -ne 'none' })  # -Hospitals none: no nodes here
 $known = 'hospital_a', 'hospital_b', 'hospital_c', 'hospital_d'
 $unknown = @($Hospitals | Where-Object { $known -notcontains $_ })
 $Root = Split-Path -Parent $PSScriptRoot
@@ -66,7 +68,7 @@ if ($envValues['CORS_ORIGINS'] -notmatch 'https://[^,]+\.vercel\.app') { Fail "b
 if ($envValues['PUBLIC_API_URL'] -notmatch '^https://') { Fail "backend\.env: PUBLIC_API_URL must be the https:// Funnel address." }
 $Public = $envValues['PUBLIC_API_URL'].TrimEnd('/')
 $Tailscale = Find-Tailscale
-if (-not $Tailscale) { Fail "Tailscale is not installed (https://tailscale.com/download/windows)." }
+if (-not $Tailscale -and -not $LocalOnly) { Fail "Tailscale is not installed (https://tailscale.com/download/windows)." }
 
 New-Item -ItemType Directory -Force $Logs | Out-Null
 $started = @()
@@ -76,6 +78,7 @@ if (Test-Url "$Local/api/health" 3) {
     Say "The API is already running on port $Port; not starting a second one."
 } else {
     Say "Starting the API (log: backend\var\live\api.log)"
+    $env:PORT = "$Port"  # run.py reads PORT; a value set here wins over backend\.env
     $api = Start-Process -FilePath $Python -ArgumentList 'run.py' -WorkingDirectory $Root -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $Logs 'api.log') -RedirectStandardError (Join-Path $Logs 'api.err.log')
     $started += "api $($api.Id)"
@@ -88,18 +91,34 @@ if (Test-Url "$Local/api/health" 3) {
 }
 
 # ------------------------------------------------------------------ Funnel
-Say "Publishing port $Port with Tailscale Funnel"
-& $Tailscale funnel --bg $Port | Out-Null
-if ($LASTEXITCODE -ne 0) { Problem "tailscale funnel --bg $Port failed. Run it by hand to see why (the first time it asks you to approve Funnel in the admin console)." }
+if ($LocalOnly) {
+    Say "-LocalOnly: Tailscale Funnel left as it is; nothing is published."
+} else {
+    Say "Publishing port $Port with Tailscale Funnel"
+    & $Tailscale funnel --bg $Port | Out-Null
+    if ($LASTEXITCODE -ne 0) { Problem "tailscale funnel --bg $Port failed. Run it by hand to see why (the first time it asks you to approve Funnel in the admin console)." }
+}
 
 # ------------------------------------------------------------------ hospital nodes on this laptop
+# Nodes this script started earlier and that still run (live-start.ps1 run twice): not started again.
+$running = @{}
+if (Test-Path $PidFile) {
+    foreach ($line in Get-Content $PidFile) {
+        if ($line -match '^(\S+) (\d+)$' -and (Get-Process -Id ([int]$Matches[2]) -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'python*' })) {
+            $running[$Matches[1]] = $true
+        }
+    }
+}
 foreach ($hospital in $Hospitals) {
+    if ($running[$hospital]) { Say "Node $hospital is already running; not starting a second one."; continue }
     $line = & $Python scripts\node_token.py $hospital
     $token = ($line -split '\s+')[1]
     if (-not $token) { Fail "Could not derive the node token for $hospital (is NODE_TOKEN_SECRET set?)." }
+    # setup_hospital.py creates this hospital's simulated data if it is missing (the API does not, with
+    # HOSPITAL_NODES=external), remembers server and token in data\nodes\ (git-ignored) and runs the node.
     Say "Starting node $hospital (log: backend\var\live\$hospital.log)"
     $node = Start-Process -FilePath $Python -WorkingDirectory $Root -WindowStyle Hidden -PassThru `
-        -ArgumentList 'scripts\run_hospital_node.py', '--hospital', $hospital, '--server', $Local, '--token', $token `
+        -ArgumentList 'scripts\setup_hospital.py', $hospital, '--server', $Local, '--token', $token `
         -RedirectStandardOutput (Join-Path $Logs "$hospital.log") -RedirectStandardError (Join-Path $Logs "$hospital.err.log")
     $started += "$hospital $($node.Id)"
 }
@@ -107,16 +126,18 @@ $token = $null
 if ($started) { Add-Content -Path $PidFile -Value $started }
 
 # ------------------------------------------------------------------ health check
-Say "Health check (waits up to 60 s for the nodes' first heartbeat)"
+Say "Health check (waits up to 3 minutes for the nodes' first heartbeat; the first start also creates their simulated data)"
 $problems = @()
 if (-not (Test-Url "$Local/api/health")) { $problems += "The API does not answer on $Local." }
-$funnel = (& $Tailscale funnel status 2>&1) -join "`n"
-if ($funnel -notmatch [regex]::Escape($Public)) { $problems += "Tailscale Funnel is not publishing PUBLIC_API_URL (see: tailscale funnel status)." }
+if (-not $LocalOnly) {
+    $funnel = (& $Tailscale funnel status 2>&1) -join "`n"
+    if ($funnel -notmatch [regex]::Escape($Public)) { $problems += "Tailscale Funnel is not publishing PUBLIC_API_URL (see: tailscale funnel status)." }
+}
 try {
     $body = @{ email = 'admin@fl-healthcare.demo'; password = $envValues['DEMO_PASSWORD'] } | ConvertTo-Json
     $session = Invoke-RestMethod -Method Post -Uri "$Local/api/auth/demo-login" -ContentType 'application/json' -Body $body
     $headers = @{ Authorization = "Bearer $($session.access_token)" }
-    $deadline = (Get-Date).AddSeconds(60)
+    $deadline = (Get-Date).AddSeconds(180)
     do {
         $all = @(Invoke-RestMethod -Uri "$Local/api/hospitals" -Headers $headers)
         $offline = @($all | Where-Object { $Hospitals -contains $_.id -and -not $_.online } | ForEach-Object { $_.id })
@@ -132,5 +153,7 @@ if ($problems) {
     foreach ($p in $problems) { Problem $p }
     exit 1
 }
-Write-Host "OK: API on $Local, published at $Public, hospitals online: $($Hospitals -join ', ')." -ForegroundColor Green
+$where = if ($LocalOnly) { 'not published (-LocalOnly)' } else { "published at $Public" }
+$nodes = if ($Hospitals) { $Hospitals -join ', ' } else { 'none on this laptop' }
+Write-Host "OK: API on $Local, $where, hospitals online: $nodes." -ForegroundColor Green
 Write-Host "   From another network (e.g. a phone on mobile data), open the Vercel address and sign in."

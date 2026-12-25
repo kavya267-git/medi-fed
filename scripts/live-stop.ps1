@@ -1,6 +1,7 @@
 # MediFed: stop the live system started by scripts\live-start.ps1 (Windows).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\live-stop.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\live-stop.ps1 -LocalOnly    # after a rehearsal: Funnel left as it is
 #
 # Stops the hospital nodes first, then the API, then takes the Funnel address offline, so the public address
 # stops answering. The database is SQLite and every change is committed as it happens, so nothing is lost. A round
@@ -8,7 +9,7 @@
 # the coordinator drops the hospitals that did not report and either aggregates the updates that arrived, if there
 # are enough, or marks the round failed. Then start a new round.
 
-param([int]$Port = 8000)
+param([int]$Port = 8000, [switch]$LocalOnly)
 
 $Root = Split-Path -Parent $PSScriptRoot
 $PidFile = Join-Path $Root 'backend\var\live\pids.txt'
@@ -42,7 +43,9 @@ if ($listener) {
 
 $tailscale = Get-Command tailscale -ErrorAction SilentlyContinue
 $exe = if ($tailscale) { $tailscale.Source } else { Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe' }
-if (Test-Path $exe) {
+if ($LocalOnly) {
+    Say "-LocalOnly: Tailscale Funnel left as it is."
+} elseif (Test-Path $exe) {
     & $exe funnel --https=443 off | Out-Null
     Say "Funnel switched off: the public address no longer answers."
 }
