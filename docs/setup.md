@@ -53,7 +53,8 @@ npm run dev          # http://localhost:5173
 ## 3. Sign in (demo)
 
 With Supabase not configured, three demo accounts are available. The password is `DEMO_PASSWORD` from
-`backend/.env` (default `demo-password`).
+`backend/.env` (default `demo-password`). The API refuses to start with the default (or an empty) password when
+`PUBLIC_API_URL` or `API_BASE_URL` is a public https address, so a published coordinator never has it.
 
 | Email | Role |
 | --- | --- |

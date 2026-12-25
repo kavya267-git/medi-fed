@@ -148,3 +148,57 @@ def test_settings_refuse_a_wildcard_cors_origin(monkeypatch):
             load_settings()
     monkeypatch.setenv("CORS_ORIGINS", "https://app.example.org, http://localhost:5173")
     assert load_settings().cors_origins == ["https://app.example.org", "http://localhost:5173"]
+
+
+def test_settings_refuse_the_default_demo_password_on_a_public_https_address(monkeypatch):
+    for name in (
+        "SUPABASE_URL",
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "DATABASE_URL",
+        "AUTH_PROVIDER",
+        "DEMO_MODE",
+        "CORS_ORIGINS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("API_BASE_URL", "http://localhost:8000")
+    refused = "DEMO_PASSWORD is still the public default"
+
+    # Public: a domain name or a global IP address over https, in PUBLIC_API_URL or API_BASE_URL.
+    for password in (None, "demo-password", "", "  "):
+        if password is None:
+            monkeypatch.delenv("DEMO_PASSWORD", raising=False)
+        else:
+            monkeypatch.setenv("DEMO_PASSWORD", password)
+        for public in ("https://laptop.example-tailnet.ts.net", "https://medifed.hf.space/", "https://8.8.8.8"):
+            monkeypatch.setenv("PUBLIC_API_URL", public)
+            with pytest.raises(ValueError, match=refused):
+                load_settings()
+    monkeypatch.setenv("DEMO_PASSWORD", "demo-password")
+    monkeypatch.setenv("PUBLIC_API_URL", "")
+    monkeypatch.setenv("API_BASE_URL", "https://api.example.org")
+    with pytest.raises(ValueError, match=refused):
+        load_settings()
+
+    # Not public: a local demo keeps working with the default password.
+    monkeypatch.setenv("API_BASE_URL", "http://localhost:8000")
+    for local in (
+        "",
+        "http://192.168.1.20:8000",
+        "http://medifed.example.org",
+        "https://localhost:8443",
+        "https://127.0.0.1",
+        "https://192.168.1.20",
+        "https://100.101.102.103",
+        "https://[::1]:8443",
+    ):
+        monkeypatch.setenv("PUBLIC_API_URL", local)
+        assert load_settings().demo_password == "demo-password"
+
+    # A strong password on a public address is fine, and so is the default one when Supabase signs people in.
+    monkeypatch.setenv("PUBLIC_API_URL", "https://laptop.example-tailnet.ts.net")
+    monkeypatch.setenv("DEMO_PASSWORD", "a-long-unguessable-password")
+    assert load_settings().public_api_url == "https://laptop.example-tailnet.ts.net"
+    monkeypatch.setenv("DEMO_PASSWORD", "demo-password")
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "key")
+    assert load_settings().auth_provider == "supabase"
