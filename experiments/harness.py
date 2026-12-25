@@ -132,6 +132,13 @@ def _alpha(value) -> Optional[float]:
     return None if math.isinf(value) else value
 
 
+#: Experiments with their own entry point. Given to this harness, they would silently run its defaults instead.
+OWN_ENTRY_POINTS = {
+    "pima_ehr_baselines": "python -m experiments.pima",
+    "surveillance_forecasting": "python -m experiments.forecasting experiments/configs/surveillance_forecasting.yaml",
+}
+
+
 def load_config(path: Path) -> dict:
     text = Path(path).read_text(encoding="utf-8")
     if Path(path).suffix.lower() in (".yaml", ".yml"):
@@ -140,6 +147,12 @@ def load_config(path: Path) -> dict:
         raw = yaml.safe_load(text)
     else:
         raw = json.loads(text)
+    dataset = raw.get("dataset") if isinstance(raw, dict) else None
+    if not isinstance(dataset, dict) or not dataset.get("modality"):
+        entry = OWN_ENTRY_POINTS.get(Path(path).stem, "its own entry point")
+        raise ValueError(
+            f"{Path(path).name} is not a federated-learning experiment (it has no dataset.modality). Run it with {entry}."
+        )
     config = deep_merge(DEFAULTS, raw)
     config.setdefault("name", Path(path).stem)
     config["dataset"]["csv"] = [os.path.expandvars(str(p)) for p in config["dataset"].get("csv") or []]

@@ -156,3 +156,13 @@ def test_rr_features_are_relative_to_the_record_mean():
     assert np.allclose(rr[3, :2], [60 / mean, 140 / mean])
     assert np.allclose(rr[0, 0], rr[0, 1]) and np.allclose(rr[-1, 1], rr[-1, 0])  # edges borrow the other side
     assert np.allclose(rr[:, 2], 1.0)  # with fewer than 10 intervals, every local window is the whole record
+
+
+def test_configs_with_their_own_entry_point_are_refused():
+    from pathlib import Path
+
+    configs = Path(harness.__file__).parent / "configs"
+    with pytest.raises(ValueError, match="python -m experiments.forecasting"):
+        harness.load_config(configs / "surveillance_forecasting.yaml")
+    with pytest.raises(ValueError, match="python -m experiments.pima"):
+        harness.load_config(configs / "pima_ehr_baselines.yaml")
