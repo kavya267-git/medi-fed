@@ -60,7 +60,7 @@ front so the dashboards have history when you first open them.
 
 PyTorch is a large download. If you skip it (`pip install` everything in `backend/requirements.txt` except
 `torch` and `torchvision`), the app still runs: small NumPy stand-in models take the place of TabNet,
-CNN-BiLSTM and EfficientNet-B3, and every screen says so.
+CNN-BiLSTM+RR and EfficientNet-B3, and every screen says so.
 
 ## Demo mode and real mode
 

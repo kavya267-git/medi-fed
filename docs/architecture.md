@@ -102,7 +102,7 @@ the dataset description. Weight files are kept for the newest `MODEL_KEEP_VERSIO
 Every model has an **architecture signature**: a hash of its tensor names, shapes and numeric kinds, plus
 `<backend>:<architecture>`. An update is aggregated only if its recomputed signature equals the round's
 model signature, and `federated_average` independently refuses tensors that do not line up. That is what
-keeps TabNet, CNN-BiLSTM and EfficientNet-B3 (and the NumPy stand-ins) from ever being mixed.
+keeps TabNet, CNN-BiLSTM+RR and EfficientNet-B3 (and the NumPy stand-ins) from ever being mixed.
 
 If the architecture for a modality changes (for example PyTorch is installed after the demo first ran with
 stand-ins), the registry starts a fresh untrained version rather than loading incompatible weights.

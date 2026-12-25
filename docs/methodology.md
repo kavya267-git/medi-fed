@@ -7,7 +7,7 @@ What each part of the system computes, and what it does not claim.
 | Modality | Task | Model (PyTorch) | Input |
 | --- | --- | --- | --- |
 | EHR | Adverse in-hospital outcome, binary | TabNet: 3 attention steps, 16-d decision and attention embeddings, sparsemax masks, ghost batch norm, sparsity regulariser | 14 structured features, standardised with fixed clinical reference values |
-| ECG | Beat class N / S / V / F, 4 classes | Three 1-D conv blocks (32, 64, 64) → BiLSTM (64 per direction) → mean pool → linear | 187-sample beat window (125 Hz) |
+| ECG | Beat class N / S / V / F, 4 classes | CNN-BiLSTM+RR: three 1-D conv blocks (32, 64, 64) → BiLSTM (64 per direction) → mean pool; the three RR inputs join the pooled output → linear (131 inputs) | 187-sample beat window (125 Hz) and three RR inputs: pre-RR, post-RR and local average RR, each divided by the record's average RR and clipped to 0.2-4.0 (1.0, a regular rhythm, when a source has no RR intervals) |
 | X-ray (experimental) | Finding present, binary | torchvision EfficientNet-B3 with a 2-way head; optional ImageNet initialisation (`XRAY_PRETRAINED=true`). From random initialisation it predicts one class for its first 4-12 rounds ([experiments/results/xray_collapse](../experiments/results/xray_collapse/README.md)) | Greyscale image replicated to three channels |
 
 EHR features are standardised with fixed reference means and spreads (`ml/ehr/features.py`) instead of
