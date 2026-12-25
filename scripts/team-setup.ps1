@@ -82,4 +82,4 @@ foreach ($pair in @(@('backend\.env.example', 'backend\.env'), @('frontend\.env.
     }
 }
 
-Say "Done. Start the demo with:  powershell -ExecutionPolicy Bypass -File scripts\start-local.ps1"
+Say "Done. Start the demo with:  powershell -ExecutionPolicy Bypass -File scripts\team-start.ps1"
