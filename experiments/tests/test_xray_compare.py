@@ -28,16 +28,16 @@ def _rows(curves):
     return rows
 
 
-def test_the_winner_is_applied_only_if_it_clearly_helps_on_every_seed(monkeypatch):
+def test_the_refresh_is_applied_only_if_it_clearly_helps_on_every_seed(monkeypatch):
     monkeypatch.setattr(xray_compare, "ROUNDS", 3)
     flat = [0.3, 0.3, 0.3]
-    better = [0.4, 0.4, 0.4]
-    clear = _rows({"a": {0: flat, 1: flat}, "b": {0: better, 1: better}, "c": {0: flat, 1: flat}})
-    assert xray_compare.choose(clear) == {**xray_compare.choose(clear), "winner": "b", "applied": "b", "clearly_helps": True}
+    clear = _rows({"a": {0: flat, 1: flat}, "b": {0: [0.4] * 3, 1: [0.4] * 3}})
+    result = xray_compare.choose(clear)
+    assert result["applied"] == "b" and result["clearly_helps"]
     # Better on average, but not on seed 1: the defaults stay.
-    mixed = _rows({"a": {0: flat, 1: flat}, "b": {0: [0.6] * 3, 1: [0.32] * 3}, "c": {0: flat, 1: flat}})
+    mixed = _rows({"a": {0: flat, 1: flat}, "b": {0: [0.6] * 3, 1: [0.32] * 3}})
     result = xray_compare.choose(mixed)
-    assert result["winner"] == "b" and result["applied"] == "a" and not result["clearly_helps"]
+    assert result["applied"] == "a" and not result["clearly_helps"]
     # A higher score that ends below the defaults at the last round is not a clear help either.
-    late = _rows({"a": {0: [0.3, 0.3, 0.5]}, "b": {0: [0.6, 0.6, 0.45]}, "c": {0: flat}})
+    late = _rows({"a": {0: [0.3, 0.3, 0.5]}, "b": {0: [0.6, 0.6, 0.45]}})
     assert xray_compare.choose(late)["applied"] == "a"

@@ -1,30 +1,30 @@
-"""X-ray: the platform's defaults against balanced class weights, with and without BatchNorm statistics refreshed
-at each hospital.
+"""X-ray: the platform's defaults against the same with BatchNorm statistics refreshed at each hospital.
 
-Protocol, fixed before any run (26 December 2026); nothing below is changed after seeing a result.
+Protocol, fixed before any run (26 December 2026); nothing below is changed after seeing a result. (A first
+version compared three candidates over 12 rounds; it was replaced before any of its runs finished, on the
+project owner's instruction, by the two candidates and 8 rounds below. No result of it exists.)
 
 FedAvg on the four SIMULATED hospitals (64x64 chest phantoms, not radiographs; the platform's demo data, data seed
 2024), the platform's EfficientNet-B3 from random initialisation (weight format unchanged), 2 local epochs, batch 32,
-learning rate 0.003, 12 rounds, seeds 0, 1, 2 (model initialisation and data order).
+learning rate 0.003, 8 rounds, seeds 0, 1, 2 (model initialisation and data order).
 
 Splits. Each hospital's training split is divided once (stratified by class, 20%, split seed 0, the same in every
 seed) into a training part and a validation part; the hospital trains on the training part only. Its held-out
-split (the platform's) is used once, for the final score after round 12, and never to choose.
+split (the platform's) is used once, for the final score after round 8, and never to choose.
 
-Candidates:
-  a  defaults: no class weights (what a live X-ray round does today);
-  b  balanced class weights (n / (2 n_class), from each hospital's own training labels);
-  c  balanced class weights, and before every evaluation (in the platform: also before prediction) each hospital
-     refreshes the global model's BatchNorm statistics on its own training images (one pass, no gradient). The
-     weights sent and averaged are the same as in b.
+Candidates (both without class weights):
+  a  defaults (what a live X-ray round does today);
+  b  defaults, and before every evaluation (in the platform: also before prediction) each hospital refreshes the
+     global model's BatchNorm statistics on its own training images (one pass, no gradient). Training, the
+     weights sent and their average are the same as in a.
 
-Evaluation: each hospital scores its own split with the global model (c: with its refreshed statistics); the
+Evaluation: each hospital scores its own split with the global model (b: with its refreshed statistics); the
 predictions of the four hospitals are pooled. Reported: accuracy, macro-F1, recall per class, confusion matrix.
 
-Choice (validation only): score = mean validation macro-F1 over rounds 1-12 (the collapse is in the early rounds,
-so every round counts). Winner = the better of b and c by mean score over seeds. It is applied only if it clearly
-helps on all seeds: on every seed its score is at least 0.05 above a's, and its round-12 validation macro-F1 is not
-below a's. Otherwise the defaults stay and X-ray stays labelled experimental.
+Choice (validation only): score = mean validation macro-F1 over rounds 1-8 (the collapse is in the early rounds,
+so every round counts). b is applied only if it clearly helps on all seeds: on every seed its score is at least
+0.05 above a's, and its round-8 validation macro-F1 is not below a's. Otherwise the defaults stay and X-ray stays
+labelled experimental.
 
     python -m experiments.xray_compare run a 0            # one candidate, one seed (one process each, in parallel)
     python -m experiments.xray_compare summarize          # the choice and the tables, from the CSVs
@@ -49,12 +49,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "experiments" / "results" / "xray_compare"
 DATA_SEED, SPLIT_SEED, VALIDATION_SHARE = 2024, 0, 0.2
-ROUNDS, LOCAL_EPOCHS, BATCH_SIZE, LEARNING_RATE = 12, 2, 32, 3e-3
+ROUNDS, LOCAL_EPOCHS, BATCH_SIZE, LEARNING_RATE = 8, 2, 32, 3e-3
 CANDIDATES = {
     "a": {"label": "defaults", "weighting": "none", "refresh_bn": False},
-    "b": {"label": "balanced class weights", "weighting": "balanced", "refresh_bn": False},
-    "c": {"label": "balanced class weights + BatchNorm refreshed at each hospital", "weighting": "balanced",
-          "refresh_bn": True},
+    "b": {"label": "defaults + BatchNorm refreshed at each hospital", "weighting": "none", "refresh_bn": True},
 }
 MARGIN = 0.05  # "clearly helps": per seed, the winner's score is at least this much above the defaults'
 
@@ -158,9 +156,8 @@ def choose(rows: list) -> dict:
         return next(float(r["macro_f1"]) for r in val if r["candidate"] == c and int(r["seed"]) == s and int(r["round"]) == ROUNDS)
 
     scores = {c: {s: score(c, s) for s in seeds} for c in CANDIDATES}
-    winner = max(("b", "c"), key=lambda c: np.mean(list(scores[c].values())))
-    clearly = all(scores[winner][s] >= scores["a"][s] + MARGIN and last(winner, s) >= last("a", s) for s in seeds)
-    return {"scores": scores, "winner": winner, "applied": winner if clearly else "a", "clearly_helps": clearly}
+    clearly = all(scores["b"][s] >= scores["a"][s] + MARGIN and last("b", s) >= last("a", s) for s in seeds)
+    return {"scores": scores, "applied": "b" if clearly else "a", "clearly_helps": clearly}
 
 
 def main() -> int:
