@@ -32,7 +32,7 @@ Install the packages with `scripts\team-setup.ps1`, or by hand as in the README.
 | `HOSPITAL_NODES` | `external` |
 | `ML_BACKEND` | `pytorch` |
 | `ALLOW_SIGNUP` | `false` (no self-service viewer accounts; hospital registration stays open) |
-| `DEMO_PASSWORD` | a new strong password (not `demo-password`) for the built-in accounts |
+| `DEMO_PASSWORD` | a new strong password (not `demo-password`) for the built-in accounts. The API refuses to start with `demo-password` (or none) while `PUBLIC_API_URL` or `API_BASE_URL` is a public https address |
 | `DEMO_JWT_SECRET` | 64 random hex characters; keep it fixed so sessions survive a restart |
 | `NODE_TOKEN_SECRET` | 64 random hex characters; hospitals A-D's node tokens are derived from it, so keep it fixed |
 | `SIMULATION_END_WEEK` | `2026-11-02` |
