@@ -1,0 +1,17 @@
+title: "3c. DP-SGD: EHR, simulated hospitals, platform defaults"
+description: >
+  Fixed before any run (26 December 2026); nothing below was changed after seeing a result. The platform's
+  record-level DP-SGD at each hospital with its default settings: every record's gradient clipped to C = 1.0,
+  Gaussian noise multiplier sigma = 1.1, delta = 1e-5, Poisson sampling with q = batch size / n. Epsilon is each
+  hospital's own RDP accountant after the round, as the hospital reports it; the tables show the largest of the
+  four. To measure the whole curve the budget cap (max_epsilon) is raised for this run only; the report names the
+  round from which the platform's default budget of 10 would stop inviting each hospital. As in the platform, under
+  DP-SGD batch normalisation is frozen and class weighting is off. Otherwise the settings of 1b (unweighted loss):
+  FedAvg, 30 rounds of 2 local epochs, batch 32, learning rate 0.003, the same simulated hospitals; 3 seeds.
+dataset: {modality: ehr, source: simulated}
+partition: {scheme: natural}
+training: {rounds: 30}
+methods: [fedavg]
+variants:
+  - {label: "no DP"}
+  - {label: "DP-SGD (C = 1.0, sigma = 1.1)", dp: {enabled: true, mechanism: dp-sgd, clip_norm: 1.0, noise_multiplier: 1.1, delta: 1.0e-5, max_epsilon: 1000000}}

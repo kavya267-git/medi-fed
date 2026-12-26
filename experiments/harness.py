@@ -63,6 +63,7 @@ from app.federated.validation import UpdateRejected, validate_update  # noqa: E4
 from ml import __version__  # noqa: E402
 from ml.common.datasets import load_local_dataset, save_local_dataset  # noqa: E402
 from ml.common.real_data import DEFAULT_HOSPITALS, partition_groups, split_train_val  # noqa: E402
+from ml.common.tabular import is_tabular  # noqa: E402
 from ml.common.types import ArrayDataset, EvalResult, TrainConfig  # noqa: E402
 from ml.common.weights import weights_from_bytes, weights_to_bytes  # noqa: E402
 from ml.ecg.preprocess import ECG_BEAT_LENGTH  # noqa: E402
@@ -78,7 +79,12 @@ WORK_DIR = ROOT / "experiments" / ".work"
 MAX_UPDATE_BYTES = 256 * 1024 * 1024
 METHODS = ("local", "fedavg", "centralised")
 #: Short, column-safe class labels per modality, in task order.
-CLASS_SHORT = {"ecg": ("N", "S", "V", "F"), "ehr": ("neg", "pos"), "xray": ("no_finding", "finding")}
+CLASS_SHORT = {
+    "ecg": ("N", "S", "V", "F"),
+    "ehr": ("neg", "pos"),
+    "xray": ("no_finding", "finding"),
+    "diabetes": ("neg", "pos"),
+}
 #: Hospitals with fewer training records than this cannot train (batch norm needs 2) and sit the run out.
 MIN_TRAIN_RECORDS = 8
 
@@ -186,8 +192,9 @@ class Partition:
     missingness: Optional[dict] = None
 
     def load(self, hospital_id: str, split: str) -> ArrayDataset:
-        """What the hospital node trains / evaluates on: for EHR, gaps filled from its own training split."""
-        if self.modality != "ehr":
+        """What the hospital node trains / evaluates on: for a tabular modality (EHR, diabetes), gaps filled from its
+        own training split."""
+        if not is_tabular(self.modality):
             return load_local_dataset(self.root / hospital_id, self.modality, split)
         train, val, _ = load_training_splits(
             self.root / hospital_id, self.modality, MissingnessConfig.from_dict(self.missingness)
@@ -550,8 +557,19 @@ def run_fedavg(config: dict, partition: Partition, seed: int) -> List[dict]:
             else bool(u["dp_report"].get("clip_norm") and nodes[h].last_update_norm > u["dp_report"]["clip_norm"])
             for h, u in transport.updates.items()
         ]
-        accounting = account_rounds(dp_reports[accepted[0].hospital_id], dp.delta)
-        epsilon = accounting["epsilon_over_dp_rounds"]
+        spent = {}
+        if dp.enabled and dp.mechanism == "dp-sgd":
+            # Record-level DP-SGD: each hospital's own RDP accountant, as it reports it after the round. The one
+            # with the fewest records spends fastest; "epsilon" is the largest, the others are kept per hospital.
+            spent = {
+                u.hospital_id: float(transport.updates[u.hospital_id]["dp_report"]["epsilon_spent"]) for u in accepted
+            }
+            epsilon = max(spent.values())
+            # Per-record clipping happens inside training; the update-level norm and clipped flag do not apply.
+            clipped = []
+        else:
+            accounting = account_rounds(dp_reports[accepted[0].hospital_id], dp.delta)
+            epsilon = accounting["epsilon_over_dp_rounds"]
         row = pooled_row(list(transport.evaluations.values()), modality)
         row.update(
             round=round_number,
@@ -565,6 +583,7 @@ def run_fedavg(config: dict, partition: Partition, seed: int) -> List[dict]:
             estimated_share_unclipped=clip_step["estimated_share_unclipped"] if clip_step else None,
             rejected=len(rejected),
             seconds=time.perf_counter() - started,
+            **{f"epsilon_{hospital_id}": value for hospital_id, value in sorted(spent.items())},
         )
         rows.append(row)
     return rows

@@ -169,3 +169,41 @@ def test_configs_with_their_own_entry_point_are_refused():
         harness.load_config(configs / "surveillance_forecasting.yaml")
     with pytest.raises(ValueError, match="python -m experiments.pima"):
         harness.load_config(configs / "pima_ehr_baselines.yaml")
+
+
+@pytest.mark.parametrize("modality", ["ehr", "diabetes"])
+def test_dp_sgd_rounds_report_each_hospitals_own_epsilon(modality, tmp_path, monkeypatch):
+    monkeypatch.setattr(harness, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setattr(harness, "WORK_DIR", tmp_path / "work")
+    dp_sgd = {
+        "enabled": True,
+        "mechanism": "dp-sgd",
+        "clip_norm": 1.0,
+        "noise_multiplier": 1.1,
+        "delta": 1e-5,
+        "max_epsilon": 1e6,
+    }
+    config = harness.deep_merge(
+        harness.DEFAULTS,
+        {
+            "name": f"tiny-dp-sgd-{modality}",
+            "dataset": {"modality": modality, "source": "simulated", "scale": 0.2},
+            "partition": {"scheme": "natural"},
+            "training": {"rounds": 2, "local_epochs": 1},
+            "methods": ["fedavg"],
+            "seeds": [0],
+            "variants": [{"label": "no DP"}, {"label": "DP-SGD", "dp": dp_sgd}],
+        },
+    )
+    out = harness.run_experiment(config, log=lambda _: None)
+    with (out / "rounds.csv").open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    plain = [r for r in rows if r["variant"] == "no DP"]
+    private = [r for r in rows if r["variant"] == "DP-SGD"]
+    assert len(plain) == len(private) == 2
+    assert all(math.isinf(float(r["epsilon"])) and not r.get("epsilon_hospital_a") for r in plain)
+    for row in private:
+        per_hospital = [float(row[f"epsilon_{h}"]) for h in ("hospital_a", "hospital_b", "hospital_c", "hospital_d")]
+        assert float(row["epsilon"]) == max(per_hospital) > 0  # the RDP accountants, not the update-level bound
+        assert {"recall_neg", "recall_pos", "f1_pos"} <= set(row)
+    assert float(private[1]["epsilon"]) > float(private[0]["epsilon"])
