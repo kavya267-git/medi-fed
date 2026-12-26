@@ -56,7 +56,7 @@ npm run dev                                               # http://localhost:517
 Sign in with `admin@fl-healthcare.demo` and the password `demo-password`, open **Federated Learning**, and
 press **Start new round**. Run a few rounds per modality, then look at Models, Explainability and the rest.
 
-Optional: `python scripts/seed_demo.py --rounds 3` (with the API stopped) runs three rounds per modality up
+Optional: `python scripts/seed_demo.py --rounds 3` (with the API stopped) runs three rounds per modality (eight for X-ray) up
 front so the dashboards have history when you first open them.
 
 PyTorch is a large download. If you skip it (`pip install` everything in `backend/requirements.txt` except
