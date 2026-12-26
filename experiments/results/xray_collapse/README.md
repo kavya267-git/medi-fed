@@ -1,5 +1,11 @@
 # X-ray: why the federated model predicts "No finding", and what was tried
 
+**Before the fix.** Everything below was measured with the BatchNorm statistics saved in the weights. Its
+conclusion on the cause is corrected by `../xray_compare/README.md` (26 Dec 2026): refreshing the statistics at
+each hospital on its own training images, rather than on the pooled data as `recal` does here, lifts held-out
+macro-F1 after 8 rounds from 0.582 ± 0.060 to 0.990 ± 0.006 (3 seeds, simulated images), and the platform now
+does so. The results here are kept as they were.
+
 Script: `experiments/xray_collapse.py`. FedAvg over the four SIMULATED hospitals (64x64 chest phantoms, not
 radiographs), the platform's EfficientNet-B3 from random initialisation, 2 local epochs, batch 32, as in a live
 round. The global model is scored the way the platform scores it: eval mode, with the BatchNorm statistics

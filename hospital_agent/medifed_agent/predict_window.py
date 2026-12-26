@@ -296,8 +296,9 @@ class PredictWindow:
             "into greyscale and resized to the size of your own X-ray training images, and the global model says "
             "whether a finding is likely. The heat map shows the regions that drove that answer (Grad-CAM, or "
             "occlusion sensitivity when the model does not run on PyTorch). The image and the result stay on this "
-            "computer. Experimental: the federated X-ray model needs about 20 rounds before it tells the classes "
-            "apart; with fewer it answers \"No finding\" for every image, with no heat map.",
+            "computer. Experimental, tested on simulated images only: the model's BatchNorm statistics are refreshed "
+            "on your own X-ray training images first; even so it needs 3 to 6 rounds before it tells the classes "
+            "apart, and with fewer it answers \"No finding\" for every image, with no heat map.",
             style="Muted.TLabel",
             wraplength=680,
         ).pack(anchor="w")

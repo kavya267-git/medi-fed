@@ -269,6 +269,14 @@ def write_summary(name: str, rows: List[dict]) -> Path:
 
 
 # ------------------------------------------------------------------ section
+#: Under every X-ray section: the harness scores the X-ray model with the BatchNorm statistics saved in the weights.
+XRAY_BEFORE_THE_FIX = (
+    "**Before the fix.** Scored with the BatchNorm statistics saved in the weights, as the platform did before each "
+    "hospital refreshed them on its own training images (`results/xray_compare/`: held-out macro-F1 after 8 rounds "
+    "0.582 ± 0.060 saved, 0.990 ± 0.006 refreshed, simulated images). The harness still scores this way."
+)
+
+
 def section(name: str) -> str:
     global _SINGLE_SEED
     rows = read_rounds(name)
@@ -293,6 +301,8 @@ def _section(name: str, rows: List[dict]) -> str:
     lines = [f"### {settings.get('title', name)}", ""]
     if settings.get("description"):
         lines += [settings["description"].strip(), ""]
+    if modality == "xray":
+        lines += [XRAY_BEFORE_THE_FIX, ""]
     lines += [
         f"*Config:* `experiments/configs/{settings.get('config_file', name)}`. "
         f"Data: {settings['dataset']['source']} {modality.upper()}"
