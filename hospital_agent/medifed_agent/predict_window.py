@@ -341,11 +341,11 @@ class PredictWindow:
             predictor = self.session.xray_predictor(folder)
             # Writes <file>_xray_predictions.csv and, unless the heat map is empty, <file>_gradcam.png next to the image.
             result = predictor.predict_file(source)
-            image = result["image"]
-            shown = image_png(image, tmp / "xray.png", XRAY_DISPLAY)
+            original = result["original"]  # shown with its own shape, the heat map scaled back onto it
+            shown = image_png(original, tmp / "xray.png", XRAY_DISPLAY)
             heat = None  # an empty heat map is said in words, not shown as an all-blue overlay
             if not result["explanation"]["empty"]:
-                heat = overlay_png(image, result["explanation"]["heatmap"], tmp / "gradcam.png", XRAY_DISPLAY)
+                heat = overlay_png(original, result["explanation"]["heatmap"], tmp / "gradcam.png", XRAY_DISPLAY)
             return result, shown, heat, predictor.size
 
         def done(result, error):

@@ -156,6 +156,25 @@ def _read_dicom(path: Path) -> np.ndarray:
 
 def read_image(path: PathLike, size: Tuple[int, int] = (DEFAULT_SIZE, DEFAULT_SIZE)) -> np.ndarray:
     """One image as 8-bit greyscale [height, width] at ``size``. Raises ``ValueError`` with a plain message."""
+    return _at_size(_open_grey(path), size)
+
+
+def read_original(path: PathLike) -> np.ndarray:
+    """One image as 8-bit greyscale [height, width] at its own size and shape (for the saved overlay)."""
+    return np.asarray(_open_grey(path), dtype=np.uint8)
+
+
+def _at_size(image, size: Tuple[int, int]) -> np.ndarray:
+    from PIL import Image
+
+    height, width = size
+    if image.size != (width, height):
+        image = image.resize((width, height), Image.BILINEAR)
+    return np.asarray(image, dtype=np.uint8)
+
+
+def _open_grey(path: PathLike):
+    """The file as a greyscale PIL image at its own size. Raises ``ValueError`` with a plain message."""
     from PIL import Image, UnidentifiedImageError
 
     path = Path(path)
@@ -176,10 +195,7 @@ def read_image(path: PathLike, size: Tuple[int, int] = (DEFAULT_SIZE, DEFAULT_SI
             f"{path.name}: unsupported file type '{suffix or 'none'}'. Use PNG, JPEG, BMP or TIFF"
             + (" (or DICOM with pydicom installed)." if suffix not in DICOM_SUFFIXES else ".")
         )
-    height, width = size
-    if image.size != (width, height):
-        image = image.resize((width, height), Image.BILINEAR)
-    return np.asarray(image, dtype=np.uint8)
+    return image
 
 
 def read_images(
@@ -285,15 +301,18 @@ class XrayPredictor:
         """Classify one image file and save the results next to it (or in ``out_dir``):
         ``<file>_xray_predictions.csv`` (one row) and ``<file>_gradcam.png`` (the heat-map overlay; not written
         when the heat map is empty, and the CSV's ``note`` says so instead).
-        Returns the result with ``csv_path``, ``overlay_path`` (None without an overlay) and the image it read."""
+        The overlay has the original image's size and shape: the heat map is scaled back onto it.
+        Returns the result with ``csv_path``, ``overlay_path`` (None without an overlay), the image the model saw
+        (``image``) and the image at its own size (``original``)."""
         path = Path(path)
         folder = Path(out_dir) if out_dir is not None else path.parent
         folder.mkdir(parents=True, exist_ok=True)
-        image = read_image(path, self.size)
+        grey = _open_grey(path)
+        image, original = _at_size(grey, self.size), np.asarray(grey, dtype=np.uint8)
         result = self.predict_one(image)
         overlay = None
         if not result["explanation"]["empty"]:
-            overlay = overlay_png(image, result["explanation"]["heatmap"], folder / f"{path.stem}_gradcam.png")
+            overlay = overlay_png(original, result["explanation"]["heatmap"], folder / f"{path.stem}_gradcam.png")
         row = {
             "file": path.name,
             "prediction": result["prediction"],
@@ -308,7 +327,7 @@ class XrayPredictor:
         }
         csv_path = folder / f"{path.stem}_xray_predictions.csv"
         pd.DataFrame([row]).to_csv(csv_path, index=False)
-        return {**result, "image": image, "csv_path": csv_path, "overlay_path": overlay}
+        return {**result, "image": image, "original": original, "csv_path": csv_path, "overlay_path": overlay}
 
     def model_summary(self) -> dict:
         info = self.model.info
@@ -348,7 +367,7 @@ class XrayPredictor:
                     without_heat_map += 1
                 elif overlay_dir is not None:
                     target = Path(overlay_dir) / f"{path.stem}_gradcam.png"
-                    overlay_png(image, explanation["heatmap"], target)
+                    overlay_png(read_original(path), explanation["heatmap"], target)  # at the image's own size
                     row["overlay"] = target.name
             rows.append(row)
         for path, message in problems:
@@ -384,15 +403,22 @@ def describe_summary(summary: dict) -> str:
 
 # ---------------------------------------------------------------------------------------------------- pictures
 def image_png(image: np.ndarray, path: PathLike, display_size: Optional[int] = None) -> Path:
-    """The X-ray as a greyscale PNG (optionally enlarged so a small image is visible on screen)."""
+    """The X-ray as a greyscale PNG (optionally scaled so its longer side is ``display_size``, shape kept)."""
     from PIL import Image
 
     picture = Image.fromarray(np.asarray(image, dtype=np.uint8))
     if display_size:
-        picture = picture.resize((display_size, display_size), Image.BILINEAR)
+        picture = picture.resize(_fit(picture.size, display_size), Image.BILINEAR)
     path = Path(path)
     picture.save(path)
     return path
+
+
+def _fit(size: Tuple[int, int], longest: int) -> Tuple[int, int]:
+    """(width, height) scaled so the longer side is ``longest``, the shape kept."""
+    width, height = size
+    scale = longest / max(width, height)
+    return max(1, round(width * scale)), max(1, round(height * scale))
 
 
 def jet(values: np.ndarray) -> np.ndarray:
@@ -421,7 +447,7 @@ def overlay_png(image: np.ndarray, heatmap: np.ndarray, path: PathLike, display_
     blended = (base * (1.0 - opacity) + jet(heat) * opacity).round().clip(0, 255).astype(np.uint8)
     picture = Image.fromarray(blended)
     if display_size:
-        picture = picture.resize((display_size, display_size), Image.BILINEAR)
+        picture = picture.resize(_fit(picture.size, display_size), Image.BILINEAR)
     path = Path(path)
     picture.save(path)
     return path

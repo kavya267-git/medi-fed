@@ -13,6 +13,7 @@ from ml.prediction.local import DISCLAIMER, PredictionUnavailable
 from ml.prediction.xray import (
     XrayPredictor,
     describe_summary,
+    image_png,
     jet,
     load_xray_model,
     overlay_png,
@@ -303,3 +304,34 @@ def test_grad_cam_on_a_small_dummy_model():
     assert heat[3:7, 9:13].mean() > 0.9 and heat[12:, :4].max() < 0.1
     assert cam["layer"] == "conv" and cam["target_class"] == 1
     assert abs(cam["probabilities"].sum() - 1) < 1e-6
+
+
+def test_the_saved_overlay_has_the_original_size_and_shape(setup, tmp_path, monkeypatch):
+    import ml.prediction.xray as xray
+
+    models_dir, data_dir, images, _ = setup
+    predictor = XrayPredictor(load_xray_model(models_dir), training_image_size(data_dir))
+    spot = np.zeros(images[0].shape)
+    spot[2:6, 2:6] = 1.0  # top left of what the model saw
+    monkeypatch.setattr(xray, "grad_cam", lambda *a, **k: {"heatmap": spot, "layer": "x", "layer_resolution": [8, 8]})
+    monkeypatch.setattr(xray, "occlusion_image", lambda *a, **k: {"importance": spot})
+    folder = tmp_path / "ward"
+    folder.mkdir()
+    Image.fromarray(images[0]).resize((180, 120)).save(folder / "wide.png")  # 3:2, not the model's square
+
+    result = predictor.predict_file(folder / "wide.png")
+    assert result["image"].shape == images[0].shape and result["original"].shape == (120, 180)
+    with Image.open(result["overlay_path"]) as overlay:
+        assert overlay.size == (180, 120)
+        pixels = np.asarray(overlay).astype(int)
+    assert pixels[10, 15, 0] > pixels[10, 15, 2] and pixels[110, 170, 2] > pixels[110, 170, 0]  # the spot stays top left
+
+    _, summary = predictor.score(folder, overlay_dir=tmp_path / "overlays")
+    with Image.open(tmp_path / "overlays" / "wide_gradcam.png") as overlay:
+        assert overlay.size == (180, 120)
+
+    # On screen (the agent's window) the longer side is scaled to the display size and the shape is kept.
+    with Image.open(image_png(result["original"], tmp_path / "shown.png", 256)) as shown:
+        assert shown.size == (256, 171)
+    with Image.open(overlay_png(result["original"], spot, tmp_path / "heat.png", 256)) as heat:
+        assert heat.size == (256, 171)
