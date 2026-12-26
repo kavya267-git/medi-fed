@@ -3,7 +3,7 @@
 **Privacy-preserving collaborative healthcare intelligence.**
 
 MediFed is a working prototype of multimodal federated learning between hospitals. Four hospitals train
-shared models on their own EHR, ECG and chest X-ray data; only model updates travel to a coordinator, which
+shared models on their own EHR, ECG, chest X-ray and diabetes data; only model updates travel to a coordinator, which
 averages them into a global model and sends it back. Aggregated surveillance, forecasting, explainability,
 privacy checks and an audit trail sit on top, and a React dashboard shows the whole system.
 
@@ -22,24 +22,28 @@ Hospital D ── local training ──┘    (weights, sample counts, summary m
 | Area | What it does |
 | --- | --- |
 | Federated learning | Round lifecycle (created → waiting → training → receiving updates → aggregating → evaluating → completed / failed), update validation, FedAvg weighted by sample count, federated evaluation, model versioning |
-| Modalities | EHR → TabNet, ECG → CNN-BiLSTM, X-ray → EfficientNet-B3, diabetes (real PIMA records) → small neural network. Separate registries and aggregation; incompatible architectures are never averaged |
-| Prediction | The hospital agent's **Predict** window uses the global model the hospital kept on a new patient (EHR, diabetes), with the reasons (Shapley values) - on the hospital's computer, nothing sent ([docs/prediction.md](docs/prediction.md)) |
+| Modalities | EHR → TabNet, ECG → CNN-BiLSTM with RR-interval inputs (CNN-BiLSTM+RR), X-ray → EfficientNet-B3 (experimental, simulated images only; BatchNorm statistics refreshed at each hospital, after which it tells the classes apart from round 3-6, [experiments/results/xray_compare](experiments/results/xray_compare/README.md); before the fix about 20 rounds, [xray_collapse](experiments/results/xray_collapse/README.md)), diabetes (real PIMA records) → small neural network. Separate registries and aggregation; incompatible architectures are never averaged |
+| Prediction | The hospital agent's **Predict** window uses the global model the hospital kept on a new patient (EHR, diabetes), a file of heartbeats (ECG) or chest X-rays with a Grad-CAM heat map (X-ray, experimental), with the reasons - on the hospital's computer, nothing sent ([docs/prediction.md](docs/prediction.md)) |
+| Security | HTTPS required beyond the local network; optional **secure aggregation** (pairwise masks: the server sees only the sum of updates); optional differential privacy; revocable hashed tokens; hash-chained audit log ([docs/security.md](docs/security.md)) |
 | Hospitals | Four nodes, each with its own data directory. Run in-process for a demo or as separate processes over HTTP |
 | Surveillance | Regional weekly counts from hospital-reported totals with small-count suppression, choropleth map, hotspot *candidates* (z-score), never "outbreaks" |
-| Forecasting | Naive, seasonal and autoregressive models compared by rolling-origin validation (MAE, RMSE), forecast with 80% / 95% intervals |
+| Forecasting | Naive, seasonal naive, autoregressive, ARIMA (statsmodels) and Prophet when installed, and a global LSTM, compared by rolling-origin validation; the dashboard shows their weighted ensemble with an 80% likely range |
 | Explainability | SHAP (Shapley) values for EHR, global and per prediction; occlusion sensitivity for ECG; Grad-CAM (PyTorch) or occlusion for X-ray |
-| Privacy | Data stays on hospital nodes; optional clipping + Gaussian noise on updates (prototype DP with stated accounting); automated validation checks |
+| Privacy | Data stays on hospital nodes; optional record-level DP-SGD per round (per-record clipping + Gaussian noise, RDP accountant at each hospital, which refuses rounds past its max ε; the coordinator does not invite it to them); automated validation checks |
 | Audit | Hash-chained log of every significant event, with chain verification |
-| Auth | Supabase Auth with roles (admin, coordinator, viewer); built-in demo accounts when Supabase is not configured. Anyone can create an account, which is always a read-only viewer; the administrator is a separate account and is the only one who can change roles |
+| Auth | Supabase Auth with seven roles (administrator, FL coordinator, viewer, hospital operator, hospital manager, health officer, researcher; [docs/permissions.md](docs/permissions.md)); built-in demo accounts when Supabase is not configured. Anyone can create an account, which is always a read-only viewer; the administrator is a separate account and is the only one who can change roles |
 
 ## Quick start (demo mode, no external services)
 
-Requirements: Python 3.10+ and Node.js 20.19+ (or 22.12+).
+Requirements: Python 3.12 or newer (3.13 recommended: the results were produced on 3.13.2) and Node.js 20.19+
+(or 22.12+). The Python packages are pinned to the exact versions behind the results.
+Teammates on Windows, macOS or Linux: [docs/TEAM_SETUP.md](docs/TEAM_SETUP.md) does all of this with one command.
 
 ```bash
 # 1. Backend
 python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+pip install -r backend/requirements-optional.txt          # Prophet and statsmodels: the situation report's forecast needs them
 cp backend/.env.example backend/.env                      # defaults are fine for the demo
 python run.py                                             # http://localhost:8000  (API docs at /docs)
 
@@ -53,12 +57,12 @@ npm run dev                                               # http://localhost:517
 Sign in with `admin@fl-healthcare.demo` and the password `demo-password`, open **Federated Learning**, and
 press **Start new round**. Run a few rounds per modality, then look at Models, Explainability and the rest.
 
-Optional: `python scripts/seed_demo.py --rounds 3` (with the API stopped) runs three rounds per modality up
+Optional: `python scripts/seed_demo.py --rounds 3` (with the API stopped) runs three rounds per modality (eight for X-ray) up
 front so the dashboards have history when you first open them.
 
 PyTorch is a large download. If you skip it (`pip install` everything in `backend/requirements.txt` except
 `torch` and `torchvision`), the app still runs: small NumPy stand-in models take the place of TabNet,
-CNN-BiLSTM and EfficientNet-B3, and every screen says so.
+CNN-BiLSTM+RR and EfficientNet-B3, and every screen says so.
 
 ## Demo mode and real mode
 
@@ -96,6 +100,7 @@ The PyTorch model tests are skipped automatically when PyTorch is not installed.
 
 ## Documentation
 
+- [docs/TEAM_SETUP.md](docs/TEAM_SETUP.md) - for teammates: one-command setup and start, branches and pull requests, joining the live system as a hospital
 - [docs/setup.md](docs/setup.md) - installation, configuration, Supabase, real datasets, external nodes, deployment
 - [docs/multi-machine.md](docs/multi-machine.md) - coordinator on one laptop, hospitals on others: network, firewall, demo script
 - [docs/hospital-onboarding.md](docs/hospital-onboarding.md) - how a hospital registers, gets approved and connects its own computer with the MediFed Hospital Agent
@@ -104,6 +109,8 @@ The PyTorch model tests are skipped automatically when PyTorch is not installed.
 - [docs/api.md](docs/api.md) - every endpoint
 - [docs/prediction.md](docs/prediction.md) - the diabetes model (real PIMA records) and predicting for new patients in the hospital agent
 - [docs/resource-planning.md](docs/resource-planning.md) - how the hospital bed projection is calculated, with a worked example
+- [docs/vaccine-planning.md](docs/vaccine-planning.md) - vaccine doses needed per region from the forecasts (planning estimate), with a worked example
+- [docs/security.md](docs/security.md) - what leaves a hospital, how it is protected (HTTPS, secure aggregation, differential privacy, tokens, audit log) and the limits
 - [docs/permissions.md](docs/permissions.md) - roles (including health officers, researchers and hospital managers), what each may do, and the demo accounts
 - [data/boundaries/README.md](data/boundaries/README.md) - the Karnataka district boundaries (geoBoundaries, ODbL 1.0) and how to load them
 - [docs/methodology.md](docs/methodology.md) - models, FedAvg, evaluation, hotspot and forecast methods, explainability, privacy, and their limits

@@ -146,7 +146,7 @@ def load_rr(directory: Path, cache: Path) -> Dict[int, np.ndarray]:
     """RR-interval inputs of every DS1 and DS2 record, aligned with ``load_all``'s beats, cached as one .npz."""
     cache = Path(cache)
     if cache.exists():
-        with np.load(cache) as archive:
+        with np.load(cache, allow_pickle=False) as archive:
             return {int(k[3:]): archive[k] for k in archive.files}
     out = {record: record_beats_with_rr(directory, record)[3] for record in DS1 + DS2}
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -158,7 +158,7 @@ def load_all(directory: Path, cache: Path) -> Dict[int, Tuple[np.ndarray, np.nda
     """Beats of every DS1 and DS2 record, cached as one .npz."""
     cache = Path(cache)
     if cache.exists():
-        with np.load(cache) as archive:
+        with np.load(cache, allow_pickle=False) as archive:
             return {int(k[2:]): (archive[k], archive["y_" + k[2:]]) for k in archive.files if k.startswith("X_")}
     out, arrays = {}, {}
     for record in DS1 + DS2:

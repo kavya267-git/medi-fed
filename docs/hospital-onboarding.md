@@ -54,7 +54,8 @@ A Windows program that contains only what a hospital's computer needs: the node 
 the local data check, and the training and evaluation code. It contains nothing of the server, the dashboard or
 the database. Window:
 
-- server address (pre-filled with the deployment's API address), node token, **Check token** (shows the
+- server address (empty unless the release was built with one: the operator types the address the coordinator
+  sent with the token, and the agent remembers it), node token, **Check token** (shows the
   hospital's name and declared data);
 - **Choose data folder…**, or **Use sample data (SIMULATED)**: fictional records generated on that computer and
   labelled simulated everywhere;

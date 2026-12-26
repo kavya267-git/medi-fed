@@ -26,3 +26,5 @@ variants:
   - {label: "sigma=0.03", dp: {enabled: true, clip_norm: 1.0, noise_multiplier: 0.03}}
   - {label: "sigma=0.1", dp: {enabled: true, clip_norm: 1.0, noise_multiplier: 0.1}}
   - {label: "sigma=1.0", dp: {enabled: true, clip_norm: 1.0, noise_multiplier: 1.0}}
+# Run with the plain CNN-BiLSTM (the platform's ECG model then; it is CNN-BiLSTM+RR now).
+model: {architecture: "CNN-BiLSTM"}

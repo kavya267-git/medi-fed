@@ -43,7 +43,7 @@ completion with in-process nodes, which train the four hospitals one after anoth
 | --- | --- | --- | --- | --- |
 | EHR, TabNet (24 k parameters) | 9.5 (9.2–10.2) | 0.00 → 0.10 → 0.39 | 0.30 | 0.83 |
 | ECG, CNN-BiLSTM (91 k) | 1.6 (1.5–2.1) | 0.46 → 0.93 → 0.99 | 0.98 | 0.99 |
-| X-ray, EfficientNet-B3 (10.8 M), 3 rounds | 31.9 (30.5–33.1) | 0.00 → 0.00 (round 3) | 0.00 | 0.60 |
+| X-ray, EfficientNet-B3 (10.8 M), 3 rounds, before the fix | 31.9 (30.5–33.1) | 0.00 → 0.00 (round 3) | 0.00 | 0.60 |
 
 - **EHR** predicts only the majority class for rounds 1–4 (F1 0), then rises to about 0.39 by round 7 and
   stays there. Accuracy barely moves (0.82 → 0.83) because 18% of records are positive. Validation loss
@@ -51,9 +51,20 @@ completion with in-process nodes, which train the four hospitals one after anoth
   not because training has stopped.
 - **ECG** learns the simulated beats almost perfectly. The simulated ECG task is easy; do not read this as
   real-world performance.
-- **X-ray** predicts "No finding" for every image (accuracy 0.60 = the share of negatives). EfficientNet-B3
+- **X-ray, before the fix** (BatchNorm statistics saved in the weights): predicts "No finding" for every image
+  (accuracy 0.60 = the share of negatives). EfficientNet-B3
   is trained from random weights on about 750 64×64 images, which it shrinks to a 2×2 feature map. Expect
   progress only with `XRAY_PRETRAINED=true`, larger images or many more rounds.
+  Checked later (25 Dec 2026, `experiments/results/xray_collapse/`): with 20 rounds it separates the classes
+  (held-out macro-F1 0.731 ± 0.054, 3 seeds, before the fix); class weights do not remove the early single-class
+  rounds. X-ray is labelled experimental in the app.
+  **Cause, corrected 26 Dec 2026** (`experiments/results/xray_compare/`): stale BatchNorm statistics, not only too
+  few rounds. The running statistics that FedAvg averages do not fit the averaged weights at each hospital. With
+  them refreshed on each hospital's own training images (no class weights), the model told the classes apart
+  from round 3, 4 or 6 (seeds 1, 2, 0), and held-out macro-F1 after 8 rounds was 0.990 ± 0.006 against
+  0.582 ± 0.060 with the saved statistics (3 seeds, 250 SIMULATED images). It does not help in the first rounds
+  (seed 0: rounds 1-5 unchanged). The earlier check recalibrated the statistics on the pooled training data of
+  all hospitals and saw no gain. The platform now refreshes them at each hospital before scoring and predicting.
 - With the four hospitals as separate processes training in parallel, rounds were faster: EHR 7.2 s, X-ray
   26.2 s.
 

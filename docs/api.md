@@ -121,6 +121,12 @@ training split (docs/methodology.md, "Missing values"). It is stored in the roun
 Only `modality` is required. `hospital_ids` defaults to every online hospital that holds the modality (with
 `HOSPITAL_NODES=external`: every hospital whose node sent a heartbeat in the last 30 s).
 
+With DP-SGD (`differential_privacy.enabled` and the default `mechanism` `dp-sgd`), a hospital whose ε after
+this round would exceed `max_epsilon` (computed from the accountant state it reported) is not invited: the round's
+`config.privacy_not_invited` lists it with `epsilon_spent`, `epsilon_after`, `max_epsilon` and `reason`. If too
+few hospitals remain for `min_participants` (or for secure aggregation), the call returns 409 with the reasons
+and no round is created.
+
 `deadline_seconds` (10 to 86400): hospitals with no update this long after the round starts are set to
 `DROPPED`; the round then aggregates if at least `min_participants` updates arrived, and fails otherwise.
 After aggregation, the same allowance applies to evaluations; hospitals that miss it are set to
@@ -143,6 +149,8 @@ Participant statuses: `INVITED`, `JOINED`, `TRAINING`, `UPDATE_SUBMITTED`, `UPDA
 | GET | `/api/federated/node/profile?hospital_id=` | The hospital's name and declared modalities |
 | POST | `/api/federated/node/data-check` | `{hospital_id, modalities: {<modality>: {passed, train_records, val_records, label_counts, problems}}}`: the node's LOCAL data check. Only these fields are kept, and only for declared modalities. A registered hospital is invited only to modalities it declared and whose check passed |
 | POST | `/api/federated/rounds/{id}/participate` | `{hospital_id, data_summary}` - join; returns the training configuration. `data_summary` is reduced to counts and source names |
+| POST | `/api/federated/rounds/{id}/secagg-key` | `{hospital_id, public_key}` - secure-aggregation rounds only: the participant's X25519 public key for this round (the private key never leaves the hospital) |
+| GET | `/api/federated/rounds/{id}/secagg-keys?hospital_id=` | Every participant's public key once all have sent one (`ready: true`); otherwise how many are still missing |
 | GET | `/api/federated/rounds/{id}/global-model?hospital_id=&which=base\|result` | Weights as an `.npz` archive (binary): the round's base model, or the aggregate for evaluation |
 | POST | `/api/federated/rounds/{id}/updates` | Multipart: `hospital_id`, `num_samples`, `metrics` (JSON), `dp_report` (JSON), `architecture_signature`, file `weights` (`.npz`). 422 with the reason if the update is rejected |
 | POST | `/api/federated/rounds/{id}/evaluations` | `{hospital_id, evaluation: {confusion, loss_sum, num_samples}, explanation}` |
@@ -221,6 +229,22 @@ administrators pass `hospital_id`.
 | GET | `/api/planning/assumptions` | Per disease: `admission_rate`, `icu_share`, `length_of_stay_days`, `is_default` and the label ("Assumed values, replace with local figures" for defaults) |
 | POST | `/api/planning/assumptions/{disease}` | Administrators only; same three fields (✎) |
 
+## Vaccine planning
+
+See [vaccine-planning.md](vaccine-planning.md) for the method. Administrators and FL coordinators.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/api/vaccine/plan?disease=&region=&weeks=` | Doses needed per region and disease over the next `weeks` (1-12, default 4), ranked by priority: weekly rows, totals, `z_score`, `trend`, `priority_score`, `rank`, per-region totals, `missing` pairs. `available: false` with a `reason` until a forecast is stored |
+| GET | `/api/vaccine/settings` | `coverage_target`, `doses_per_person`, `wastage_factor`, `buffer_stock_weeks`, `case_to_susceptible` per disease, `is_default` and the label |
+| POST | `/api/vaccine/settings` | Administrators only; any of the fields above, the rest keep their value (✎) |
+
+## Privacy budget
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/api/privacy/budget?hospital_id=` | Per hospital and modality under DP-SGD: `epsilon_spent`, `delta`, `max_epsilon`, `used_share`, `exhausted`, `rounds_with_dp`, as the hospitals reported them. Hospital roles see their own hospital only |
+
 ## Audit (✎)
 
 | Method | Path | Description |
@@ -234,4 +258,5 @@ Entry fields: `timestamp`, `actor`, `action`, `hospital_id`, `round_id`, `model_
 Actions: `USER_LOGIN`, `FL_ROUND_CREATED`, `HOSPITAL_JOINED_ROUND`, `LOCAL_UPDATE_RECEIVED`,
 `AGGREGATION_STARTED`, `AGGREGATION_COMPLETED`, `GLOBAL_MODEL_CREATED`, `FL_ROUND_COMPLETED`,
 `FL_ROUND_FAILED`, `ANALYTICS_GENERATED`, `FORECAST_GENERATED`, `MODEL_ACCESSED`,
-`HOSPITAL_STATUS_CHANGED`.
+`HOSPITAL_STATUS_CHANGED`, `HOSPITAL_NOT_INVITED_PRIVACY_BUDGET`, `FL_ROUND_REFUSED_PRIVACY_BUDGET`, and the
+others in `backend/app/services/audit_service.py` (`ACTIONS`).

@@ -25,6 +25,8 @@ class LocalTrainingOutput:
     dataset_source: str
     #: Tabular modalities only: simulated gaps and imputation (counts only), or None.
     missing_values: Optional[dict] = field(default=None)
+    #: DP-SGD only: share of the records' gradients that were clipped (local diagnostic).
+    dp_clipped_share: Optional[float] = field(default=None)
 
 
 def load_training_splits(
@@ -54,11 +56,20 @@ def train_on_local_data(
     config: TrainConfig,
     backend: Optional[str] = None,
     missingness: Optional[MissingnessConfig] = None,
+    dp_sgd=None,
 ) -> LocalTrainingOutput:
-    """Start from the global weights and train on this hospital's own data."""
+    """Start from the global weights and train on this hospital's own data.
+
+    With ``dp_sgd`` (a ``ml.privacy.dp_sgd.DPSGDConfig``) the training is record-level DP-SGD: per-record
+    gradient clipping and Gaussian noise at every step (see ``ml/privacy/dp_sgd.py``)."""
     adapter = get_adapter(modality, backend)
     train, validation, missing = load_training_splits(hospital_dir, modality, missingness)
-    result = adapter.train_local(global_weights, train, config)
+    if dp_sgd is not None:
+        from ml.privacy.dp_sgd import train_dp_sgd
+
+        result = train_dp_sgd(adapter, global_weights, train, config, dp_sgd)
+    else:
+        result = adapter.train_local(global_weights, train, config)
     local_metrics = metrics_from_evaluation(adapter.evaluate(result.weights, validation), adapter.task)
     return LocalTrainingOutput(
         weights=result.weights,
@@ -68,6 +79,7 @@ def train_on_local_data(
         local_validation=local_metrics,
         dataset_source=train.source,
         missing_values=missing,
+        dp_clipped_share=result.dp_clipped_share,
     )
 
 
@@ -79,7 +91,27 @@ def evaluate_on_local_data(
     split: str = "val",
     missingness: Optional[MissingnessConfig] = None,
 ) -> EvalResult:
-    """Score a model on this hospital's held-out split; returns sufficient statistics only."""
+    """Score a model on this hospital's held-out split; returns sufficient statistics only.
+
+    X-ray: the model is scored with BatchNorm statistics refreshed on this hospital's training images
+    (``local_batchnorm``); the refreshed weights stay here."""
     adapter = get_adapter(modality, backend)
     train, validation, _ = load_training_splits(hospital_dir, modality, missingness)
+    weights = local_batchnorm(adapter, modality, weights, train.X)
     return adapter.evaluate(weights, train if split == "train" else validation)
+
+
+#: Modalities whose global model gets its BatchNorm statistics refreshed on the hospital's own training images before
+#: it is scored, and in the agent before it predicts. Chosen by experiments/xray_compare.py (8 rounds, 3 seeds,
+#: rule fixed before the runs): on every seed it lifted the X-ray model out of predicting "No finding" for every
+#: image. Training, the weights sent and their average are unchanged.
+REFRESH_BATCHNORM = frozenset({"xray"})
+
+
+def local_batchnorm(adapter, modality: str, weights: Weights, X) -> Weights:
+    """``weights`` with BatchNorm statistics from ``X`` (this hospital's training inputs) for the modalities in
+    ``REFRESH_BATCHNORM``; otherwise, and for a backend without BatchNorm (numpy reference), unchanged."""
+    refresh = getattr(adapter, "refresh_batchnorm", None)
+    if modality not in REFRESH_BATCHNORM or refresh is None:
+        return weights
+    return refresh(weights, X)

@@ -18,17 +18,17 @@ export function StartRoundDialog({ modality: initialModality, hospitals, onClose
   const [minParticipants, setMinParticipants] = useState(2)
   const [deadlineSeconds, setDeadlineSeconds] = useState(600)
   const [dpEnabled, setDpEnabled] = useState(false)
+  const [secureAggregation, setSecureAggregation] = useState(false)
   const [clipNorm, setClipNorm] = useState(1.0)
-  const [noiseMultiplier, setNoiseMultiplier] = useState(0.1)
+  const [noiseMultiplier, setNoiseMultiplier] = useState(1.1)
+  const [maxEpsilon, setMaxEpsilon] = useState(10)
   const [missingPercent, setMissingPercent] = useState(0)
-  const [adaptiveClip, setAdaptiveClip] = useState(false)
-  const [targetQuantile, setTargetQuantile] = useState(0.5)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
   const eligible = hospitals.filter((h) => h.online && h.modalities.includes(modality))
   const chosen = eligible.filter((h) => selected.includes(h.id))
-  const canStart = chosen.length >= minParticipants && !busy
+  const canStart = chosen.length >= (secureAggregation ? Math.max(3, minParticipants) : minParticipants) && !busy
 
   const toggle = (id) => setSelected((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id]))
 
@@ -46,13 +46,13 @@ export function StartRoundDialog({ modality: initialModality, hospitals, onClose
         min_participants: Number(minParticipants),
         auto_aggregate: true,
         deadline_seconds: Number(deadlineSeconds),
+        secure_aggregation: secureAggregation,
         simulated_missing_rate: modality === 'ehr' || modality === 'diabetes' ? Number(missingPercent) / 100 : 0,
         differential_privacy: {
           enabled: dpEnabled,
           clip_norm: Number(clipNorm),
           noise_multiplier: dpEnabled ? Number(noiseMultiplier) : 0,
-          adaptive_clipping: dpEnabled && adaptiveClip,
-          target_quantile: Number(targetQuantile),
+          max_epsilon: Number(maxEpsilon),
         },
       })
       onStarted(round)
@@ -93,7 +93,10 @@ export function StartRoundDialog({ modality: initialModality, hospitals, onClose
             id="round-modality"
             value={modality}
             onChange={setModality}
-            options={MODALITY_ORDER.map((m) => ({ value: m, label: `${MODALITIES[m].label} (${MODALITIES[m].name})` }))}
+            options={MODALITY_ORDER.map((m) => ({
+              value: m,
+              label: `${MODALITIES[m].label} (${MODALITIES[m].name}${MODALITIES[m].experimental ? ', experimental' : ''})`,
+            }))}
           />
         </Field>
 
@@ -208,7 +211,26 @@ export function StartRoundDialog({ modality: initialModality, hospitals, onClose
         ) : null}
 
         <fieldset className="rounded-md border border-line p-4">
-          <legend className="px-1 text-sm font-medium text-ink">Differential privacy (prototype)</legend>
+          <legend className="px-1 text-sm font-medium text-ink">Secure aggregation</legend>
+          <label className="flex items-start gap-2.5 text-sm text-ink">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-[#9db8d8]"
+              checked={secureAggregation}
+              onChange={(e) => setSecureAggregation(e.target.checked)}
+            />
+            <span>
+              Hospitals mask their updates, so the server sees only the combined update
+              <span className="mt-0.5 block text-xs leading-snug text-muted">
+                Needs at least 3 hospitals, and every selected hospital must send its update or the round fails.
+                Unusual-update screening is not possible, because no single update is visible.
+              </span>
+            </span>
+          </label>
+        </fieldset>
+
+        <fieldset className="rounded-md border border-line p-4">
+          <legend className="px-1 text-sm font-medium text-ink">Differential privacy: DP-SGD (RDP accountant)</legend>
           <label className="flex items-start gap-2.5 text-sm text-ink">
             <input
               type="checkbox"
@@ -217,19 +239,16 @@ export function StartRoundDialog({ modality: initialModality, hospitals, onClose
               onChange={(e) => setDpEnabled(e.target.checked)}
             />
             <span>
-              Clip each update and add Gaussian noise before it leaves the hospital
+              Train every hospital with DP-SGD: each record&rsquo;s gradient is clipped and Gaussian noise is added at every step
               <span className="mt-0.5 block text-xs leading-snug text-muted">
-                Noise lowers model quality. With only four hospitals, even small noise is noticeable.
+                Protects each patient record. Each hospital tracks the privacy it has spent (epsilon) and stops taking part
+                once a round would take it past the maximum. Noise lowers model quality.
               </span>
             </span>
           </label>
           {dpEnabled ? (
             <div className="mt-4 grid grid-cols-2 gap-4">
-              <Field
-                label={adaptiveClip ? 'Starting clip norm' : 'Clip norm'}
-                htmlFor="round-clip"
-                hint={adaptiveClip ? 'Used only if no earlier adaptive round of this model has finished.' : 'Maximum L2 size of an update.'}
-              >
+              <Field label="Clip norm" htmlFor="round-clip" hint="Maximum L2 size of one record's gradient.">
                 <input
                   id="round-clip"
                   type="number"
@@ -251,36 +270,17 @@ export function StartRoundDialog({ modality: initialModality, hospitals, onClose
                   className={inputClass}
                 />
               </Field>
-              <label className="col-span-2 flex items-start gap-2.5 text-sm text-ink">
+              <Field label="Maximum epsilon" htmlFor="round-max-epsilon" hint="Per hospital and model, over all rounds (delta 1e-5).">
                 <input
-                  type="checkbox"
-                  className="mt-0.5 h-4 w-4 accent-[#9db8d8]"
-                  checked={adaptiveClip}
-                  onChange={(e) => setAdaptiveClip(e.target.checked)}
+                  id="round-max-epsilon"
+                  type="number"
+                  min={0.1}
+                  step="any"
+                  value={maxEpsilon}
+                  onChange={(e) => setMaxEpsilon(e.target.value)}
+                  className={inputClass}
                 />
-                <span>
-                  Adapt the clip norm to the hospitals&rsquo; updates
-                  <span className="mt-0.5 block text-xs leading-snug text-muted">
-                    Adaptive clipping (Andrew et al., 2021). Each hospital also sends one noised bit, whether its update was within the clip norm; the
-                    next round&rsquo;s clip norm moves towards the chosen quantile of update sizes. Part of the privacy budget goes to that bit, so
-                    the total per round stays the same.
-                  </span>
-                </span>
-              </label>
-              {adaptiveClip ? (
-                <Field label="Target quantile" htmlFor="round-quantile" hint="Share of updates that should fit within the clip norm, e.g. 0.5 for the median.">
-                  <input
-                    id="round-quantile"
-                    type="number"
-                    min={0.05}
-                    max={0.95}
-                    step="any"
-                    value={targetQuantile}
-                    onChange={(e) => setTargetQuantile(e.target.value)}
-                    className={inputClass}
-                  />
-                </Field>
-              ) : null}
+              </Field>
             </div>
           ) : null}
         </fieldset>

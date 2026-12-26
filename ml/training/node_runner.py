@@ -30,6 +30,7 @@ import requests
 
 from ml import __version__
 from ml.common.datasets import local_data_summary
+from ml.privacy.dp_sgd import PrivacyBudgetExhausted
 from ml.registry import BackendUnavailableError, configured_backend, get_adapter
 from ml.training.hospital_node import HospitalNode
 from ml.training.http_transport import CoordinatorError, HttpTransport
@@ -174,7 +175,7 @@ class NodeRunner:
     # ------------------------------------------------------------ start-up
     def preflight(self) -> dict:
         """Check everything that can be checked before the first round. Raises NodeStartupError."""
-        summary = local_data_summary(self.data_dir)
+        summary = self.node.data_summary()  # counts, plus the privacy this hospital has spent under DP-SGD
         if not summary:
             raise NodeStartupError(
                 f"No local data in {self.data_dir}.\n"
@@ -305,6 +306,13 @@ class NodeRunner:
                     self.log(f"heartbeat failed, retrying every {HEARTBEAT_SECONDS:.0f} s: {exc}")
                     healthy = False
 
+    def _refresh_summary(self) -> None:
+        """Send the privacy spent so far with the next heartbeats (it changes after each DP-SGD round)."""
+        try:
+            self.beat = {**self.beat, "data_summary": self.node.data_summary()}
+        except Exception as exc:  # noqa: BLE001 - the heartbeat keeps the previous summary
+            self.log(f"could not refresh the data summary: {exc}")
+
     # --------------------------------------------------------------- rounds
     def handle_round(self, round_id: str) -> None:
         label = round_label(round_id)
@@ -318,6 +326,12 @@ class NodeRunner:
             self.node.train_and_submit(round_id, info)
             size = format_bytes(self.node.last_update_bytes or 0)
             self.log(f"{label} · update sent ({size}, trained in {time.perf_counter() - started:.1f} s)")
+            self._refresh_summary()
+        except PrivacyBudgetExhausted as exc:
+            # Refusing is the point: the coordinator is told why, and nothing is trained or sent.
+            self.transport.report_failure(round_id, self.hospital_id, "declined", str(exc))
+            self.log(f"{label} · declined ({exc})")
+            return
         except Exception as exc:
             self.transport.report_failure(round_id, self.hospital_id, stage, str(exc))
             self.log(f"{label} · {stage} failed: {exc}")

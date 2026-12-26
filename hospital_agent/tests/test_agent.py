@@ -47,6 +47,14 @@ def test_identify_refuses_bad_input_before_any_request():
         session.identify("ftp://x", TOKEN)
     with pytest.raises(AgentError, match="token"):
         session.identify("https://x.example", "  ")
+    with pytest.raises(AgentError, match="server address your coordinator sent you"):
+        session.identify("  ", TOKEN)
+
+
+def test_no_coordinator_address_is_built_into_the_source():
+    from medifed_agent import defaults
+
+    assert defaults.DEFAULT_SERVER == ""
 
 
 def test_sample_data_is_simulated_and_passes_the_local_check(agent_home):
@@ -142,6 +150,83 @@ def test_predict_with_the_saved_global_model_on_this_computer(agent_home, tmp_pa
         "skin_thickness",
         "insulin",
     }
+
+
+def test_label_heartbeats_with_the_saved_global_ecg_model(agent_home, tmp_path, monkeypatch):
+    """The agent labels a file of heartbeats with the ECG model it kept from a round, on this computer."""
+    import numpy as np
+
+    from ml.common.types import TrainConfig
+    from ml.common.weights import weights_to_bytes
+    from ml.prediction.ecg import CODES, read_beats
+    from ml.registry import get_adapter
+    from ml.simulation.hospitals import SIMULATED_HOSPITALS, generate_hospital_data
+    from ml.training.local_trainer import train_on_local_data
+    from ml.training.model_store import save_global_model
+
+    monkeypatch.setenv("ML_BACKEND", "numpy-reference")
+    generate_hospital_data(tmp_path / "data", SIMULATED_HOSPITALS[0], seed=4, modalities=["ecg"])
+    folder = tmp_path / "data" / SIMULATED_HOSPITALS[0].hospital_id
+    session = AgentSession(log=lambda line: None)
+    assert session.ecg_model_info() is None
+    with pytest.raises(AgentError, match="No global ECG model"):
+        session.ecg_predictor()
+
+    adapter = get_adapter("ecg", "numpy-reference")
+    weights = train_on_local_data(folder, "ecg", adapter.init_weights(0), TrainConfig(2, 32, 0.01, 0), "numpy-reference").weights
+    save_global_model(session.models_dir, "ecg", weights_to_bytes(weights), {"architecture": adapter.architecture, "model_version": 1})
+    assert session.ecg_model_info()["model_version"] == 1
+    predictor = session.ecg_predictor()
+    assert session.ecg_predictor() is predictor
+    beats, labels, rr_given = read_beats(folder / "ecg" / "val.npz")
+    assert rr_given
+    table, summary = predictor.score(beats[:20], labels[:20], rr_given)
+    assert len(table) == 20 and set(table["prediction"]) <= set(CODES)
+    assert summary["beats"] == 20 and "agreement" in summary
+    assert np.isfinite(table["confidence"]).all()
+
+
+def test_classify_chest_xrays_with_the_saved_global_xray_model(agent_home, tmp_path, monkeypatch):
+    """The agent classifies X-ray images with the X-ray model it kept from a round, with a heat map, on this computer."""
+    import numpy as np
+    from PIL import Image
+
+    from ml.common.types import TrainConfig
+    from ml.common.weights import weights_to_bytes
+    from ml.prediction.xray import read_image
+    from ml.registry import get_adapter
+    from ml.simulation.hospitals import SIMULATED_HOSPITALS, generate_hospital_data
+    from ml.training.local_trainer import train_on_local_data
+    from ml.training.model_store import save_global_model
+
+    monkeypatch.setenv("ML_BACKEND", "numpy-reference")
+    generate_hospital_data(tmp_path / "data", SIMULATED_HOSPITALS[0], seed=4, modalities=["xray"])
+    folder = tmp_path / "data" / SIMULATED_HOSPITALS[0].hospital_id
+    session = AgentSession(log=lambda line: None)
+    assert session.xray_model_info() is None
+    with pytest.raises(AgentError, match="No global X-ray model"):
+        session.xray_predictor(folder)
+
+    adapter = get_adapter("xray", "numpy-reference")
+    weights = train_on_local_data(folder, "xray", adapter.init_weights(0), TrainConfig(2, 32, 0.01, 0), "numpy-reference").weights
+    save_global_model(session.models_dir, "xray", weights_to_bytes(weights),
+                      {"architecture": adapter.architecture, "model_version": 1, "local_data_simulated": True})
+    assert session.xray_model_info()["model_version"] == 1
+    predictor = session.xray_predictor(folder)
+    assert session.xray_predictor(folder) is predictor
+    with np.load(folder / "xray" / "val.npz") as z:
+        images = z["images"][:3]
+    assert predictor.size == images.shape[1:]
+    ward = tmp_path / "ward"
+    ward.mkdir()
+    for i, image in enumerate(images):
+        Image.fromarray(image).save(ward / f"x{i}.png")
+    one = predictor.predict_one(read_image(ward / "x0.png", predictor.size))
+    assert one["explanation"]["heatmap"].shape == predictor.size
+    assert one["model"]["trained_on_simulated_data"] is True
+    table, summary = predictor.score(ward, overlay_dir=tmp_path / "ward_xray_overlays")
+    assert summary["images"] == 3 and len(table) == 3
+    assert np.isfinite(table["confidence"].astype(float)).all()
 
 
 def test_import_an_export_with_own_headings_then_score_new_patients(agent_home, tmp_path, monkeypatch):

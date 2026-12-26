@@ -7,6 +7,7 @@ NumPy reference models so a full federated round takes well under a second.
 from __future__ import annotations
 
 import os
+from datetime import date
 
 os.environ.setdefault("ML_BACKEND", "numpy-reference")
 
@@ -48,6 +49,10 @@ def settings(tmp_path) -> Settings:
         database_url=_fresh_database_url(tmp_path),
         model_storage_path=tmp_path / "models",
         hospital_data_root=tmp_path / "hospitals",
+        # A fixed last week, so the simulated surveillance data (and its injected rises, which compete with the
+        # season) does not change with the day the tests run. In late December the dengue rise stayed below the
+        # hotspot rule and test_options_and_hotspots failed.
+        simulation_end_week=date(2026, 11, 2),
     )
 
 

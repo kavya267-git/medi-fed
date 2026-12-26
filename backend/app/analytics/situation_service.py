@@ -187,6 +187,7 @@ class SituationService:
 
     def export_pdf(self, jurisdiction: Optional[List[str]], actor: str) -> bytes:
         from fpdf import FPDF  # backend/requirements.txt
+        from fpdf.fonts import FontFace
 
         report = self.situation(jurisdiction, actor)
         watermark = report["data_status"].get("watermark")
@@ -237,15 +238,24 @@ class SituationService:
             pdf.ln(3)
             pdf.set_font("DejaVu", "B", 11)
             pdf.cell(0, 7, f"{block['disease']['label']}, week {block['week']['label']}", new_x="LMARGIN", new_y="NEXT")
-            pdf.set_font("DejaVu", "B", 7.5)
-            for title, width, _ in columns:
-                pdf.cell(width, 6, title, border="B")
-            pdf.ln()
             pdf.set_font("DejaVu", "", 7.5)
-            for row in (r for r in rows if r["disease"] == block["disease"]["label"]):
-                for _, width, key in columns:
-                    pdf.cell(width, 5.5, str(row[key])[: int(width * 0.55)], border="B")
-                pdf.ln()
+            # Cells wrap at word boundaries and the row grows to fit, so no text is cut off.
+            with pdf.table(
+                width=sum(width for _, width, _ in columns),
+                col_widths=tuple(width for _, width, _ in columns),
+                align="LEFT",
+                text_align="LEFT",
+                line_height=4,
+                borders_layout="HORIZONTAL_LINES",
+                headings_style=FontFace(emphasis="BOLD"),
+            ) as table:
+                headings = table.row()
+                for title, _, _ in columns:
+                    headings.cell(title)
+                for row in (r for r in rows if r["disease"] == block["disease"]["label"]):
+                    cells = table.row()
+                    for _, _, key in columns:
+                        cells.cell(str(row[key]))
         self._audit_export("pdf", report, actor)
         return bytes(pdf.output())
 

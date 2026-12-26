@@ -2,8 +2,21 @@
 
 export const MODALITIES = {
   ehr: { id: 'ehr', label: 'EHR', name: 'Electronic health records', target: 'TabNet', color: '#a3b0ff', soft: 'bg-ehr-soft text-ehr' },
-  ecg: { id: 'ecg', label: 'ECG', name: 'Electrocardiogram', target: 'CNN-BiLSTM', color: '#ff9bb9', soft: 'bg-ecg-soft text-ecg' },
-  xray: { id: 'xray', label: 'X-ray', name: 'Chest X-ray', target: 'EfficientNet-B3', color: '#7fd6f0', soft: 'bg-xray-soft text-xray' },
+  ecg: { id: 'ecg', label: 'ECG', name: 'Electrocardiogram', target: 'CNN-BiLSTM+RR', color: '#ff9bb9', soft: 'bg-ecg-soft text-ecg' },
+  xray: {
+    id: 'xray',
+    label: 'X-ray',
+    name: 'Chest X-ray',
+    target: 'EfficientNet-B3',
+    color: '#7fd6f0',
+    soft: 'bg-xray-soft text-xray',
+    // experiments/results/xray_compare: with BatchNorm statistics refreshed at each hospital the model separates
+    // the classes on the simulated images from round 3-6; before that it answers one class for every image.
+    experimental:
+      'Experimental. Each hospital refreshes the X-ray model\'s BatchNorm statistics on its own images before ' +
+      'scoring it; on the simulated images it then needs 3 to 6 rounds before it tells the two classes apart, and ' +
+      'with fewer it answers "No finding" for every image. It has not been tested on real radiographs.',
+  },
   diabetes: { id: 'diabetes', label: 'Diabetes', name: 'Diabetes screening', target: 'MLP', color: '#c9b2ff', soft: 'bg-diabetes-soft text-diabetes' },
 }
 export const MODALITY_ORDER = ['ehr', 'ecg', 'xray', 'diabetes']
@@ -65,13 +78,18 @@ export const AUDIT_ACTION_LABELS = {
   HOSPITAL_DROPPED: 'Hospital dropped from round',
   HOSPITAL_PARTICIPATION_CHANGED: 'Hospital participation changed',
   HOSPITAL_DECLINED_ROUND: 'Hospital declined a round',
+  HOSPITAL_NOT_INVITED_PRIVACY_BUDGET: 'Hospital not invited (privacy budget)',
+  FL_ROUND_REFUSED_PRIVACY_BUDGET: 'Round refused (privacy budget)',
   ALERT_CREATED: 'Alert created',
   ALERT_ACKNOWLEDGED: 'Alert acknowledged',
   ALERT_OUTCOME_RECORDED: 'Alert outcome recorded',
   SITUATION_REPORT_EXPORTED: 'Situation report exported',
   HOSPITAL_CAPACITY_CHANGED: 'Hospital capacity changed',
   PLANNING_ASSUMPTIONS_CHANGED: 'Planning assumptions changed',
+  VACCINE_SETTINGS_CHANGED: 'Vaccine planning parameters changed',
   UPDATE_FLAGGED_UNUSUAL: 'Unusual model update flagged',
+  SECAGG_KEY_RECEIVED: 'Secure-aggregation key received',
+  UPDATE_SCREENING_SKIPPED: 'Update screening skipped (secure aggregation)',
   HOSPITAL_REGISTRATION_SUBMITTED: 'Hospital registration submitted',
   HOSPITAL_REGISTRATION_APPROVED: 'Hospital registration approved',
   HOSPITAL_REGISTRATION_REJECTED: 'Hospital registration rejected',
@@ -140,10 +158,13 @@ export const canManageRounds = (user) => Boolean(user) && ['admin', 'coordinator
  */
 export const LIKELY_RANGE_NOTE = 'Likely range (based on past errors; often too narrow)'
 
-/** Where hospitals download the agent: the agent-v1.1.0 GitHub Release asset (override with VITE_AGENT_DOWNLOAD_URL). */
+/**
+ * Where hospitals download the agent: the newest full (not pre-) GitHub Release's asset, so the link follows each
+ * agent-v* release without a code change (override with VITE_AGENT_DOWNLOAD_URL).
+ */
 export const AGENT_DOWNLOAD_URL =
   import.meta.env.VITE_AGENT_DOWNLOAD_URL ||
-  'https://github.com/kavya267-git/medi-fed/releases/download/agent-v1.1.0/MediFed-Hospital-Agent-Windows.zip'
+  'https://github.com/kavya267-git/medi-fed/releases/latest/download/MediFed-Hospital-Agent-Windows.zip'
 
 /** Which F1 a modality reports (as the server computes it: ml/evaluation/metrics.py). */
 export const F1_KIND = {

@@ -47,13 +47,19 @@ Simulated data is labelled as such everywhere; it is fictional and says nothing 
 **Reproduce.**
 
 ```bash
-pip install -r backend/requirements.txt matplotlib pyyaml
+# Python 3.13; the exact package versions behind these results (also installs matplotlib, pyyaml and wfdb):
+pip install -r backend/requirements-dev.txt -r backend/requirements-optional.txt --extra-index-url https://download.pytorch.org/whl/cpu
 python scripts/run_experiment.py experiments/configs/sim_*.yaml
 MITBIH_DIR=/path/to/kaggle/heartbeat python scripts/run_experiment.py experiments/configs/mitbih_*.yaml
+python scripts/run_experiment.py experiments/configs/mitdb_*.yaml        # PhysioNet mitdb records in data/raw/mitdb
+python -m experiments.pima                                                # Part A2 (its own entry point)
+python -m experiments.forecasting experiments/configs/surveillance_forecasting.yaml   # Part C (its own entry point)
 python scripts/run_experiment.py --report        # rebuild this file only
 ```
 
-The software versions of each run are in `experiments/results/<experiment>/config.json`.
+`scripts/run_experiment.py` runs the federated-learning configs only; give PIMA and forecasting to their own
+entry points above. The software versions of each run are in `experiments/results/<experiment>/config.json`;
+`experiments/environment.txt` lists the whole environment the reported runs used.
 
 ## Run time
 
@@ -282,6 +288,120 @@ Records (patients) per hospital and seed. DS1 records are the hospital's trainin
 ![PhysioNet beats next to Kaggle beats](results/mitdb_beat_check/beats.png)
 
 ![Learning curves](results/mitdb_patientwise_rr/curves.png)
+
+### 1f, with RR inputs clipped as in the app: ECG, PhysioNet MIT-BIH Arrhythmia Database (DS1 / DS2)
+
+Added in the final check (December 2026), after 1f had been reported. Since 37a878d the app clips each RR input to 0.2-4.0 times the record's average RR (ml/ecg/preprocess.py, RR_RANGE); 1f was run before that, on the raw values. In MIT-BIH, 49 of the 100,666 beats (records 201, 207, 208 and 232) have an RR input above 4.0, up to 103, and none is below 0.2. This run is identical to 1f (the same records, hospitals, seeds 0-2, rounds, model CNN-BiLSTM+RR, training order and evaluation) except that the RR inputs are clipped. 1f stays as reported and is not replaced; this run is the setting that matches the app.
+
+*Config:* `experiments/configs/mitdb_patientwise_rr_clipped.yaml`. Data: mitdb ECG. Partition: records. 20 rounds × 2 local epochs, batch 32, learning rate 0.003. Seeds: 0, 1, 2. Values are mean ± std over seeds, final round, held-out splits pooled over hospitals.
+
+| Variant | Method | Seeds | Macro-F1 | Accuracy | Recall N | Recall S | Recall V | Recall F |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | Local only, own hospital's share | 3 | 0.385 ± 0.008 | 0.818 ± 0.044 | 0.852 ± 0.048 | 0.116 ± 0.075 | 0.850 ± 0.063 | 0.019 ± 0.020 |
+| default | Local only, all hospitals' DS2 | 3 | 0.371 ± 0.029 | 0.803 ± 0.043 | 0.836 ± 0.048 | 0.107 ± 0.019 | 0.830 ± 0.007 | 0.023 ± 0.022 |
+| default | FedAvg | 3 | 0.467 ± 0.038 | 0.882 ± 0.026 | 0.915 ± 0.030 | 0.158 ± 0.029 | 0.940 ± 0.008 | 0.042 ± 0.068 |
+| default | Centralised (upper bound) | 3 | 0.424 ± 0.009 | 0.865 ± 0.018 | 0.901 ± 0.024 | 0.129 ± 0.062 | 0.893 ± 0.020 | 0.007 ± 0.008 |
+
+*Local only, all hospitals' DS2*: each hospital's final local model scored on every hospital's held-out records, pooled over the four models. It answers whether one hospital's model generalises to the other hospitals' patients. A dash means the metric was not recorded for that run.
+
+Predicted-class distribution (share of held-out beats assigned to each class, final round):
+
+| Variant | Method | Predicted N | Predicted S | Predicted V | Predicted F |
+| --- | --- | --- | --- | --- | --- |
+| default | Local only, own hospital's share | 0.797 ± 0.035 | 0.032 ± 0.020 | 0.149 ± 0.006 | 0.022 ± 0.011 |
+| default | Local only, all hospitals' DS2 | 0.782 ± 0.046 | 0.038 ± 0.016 | 0.166 ± 0.027 | 0.015 ± 0.010 |
+| default | FedAvg | 0.851 ± 0.026 | 0.013 ± 0.003 | 0.125 ± 0.015 | 0.011 ± 0.014 |
+| default | Centralised (upper bound) | 0.837 ± 0.020 | 0.012 ± 0.004 | 0.139 ± 0.024 | 0.011 ± 0.008 |
+
+Sensitivity (Se, = recall) and positive predictivity (+P, = precision) for the S and V classes, the measures the inter-patient literature reports:
+
+| Variant | Method | Se S | +P S | Se V | +P V |
+| --- | --- | --- | --- | --- | --- |
+| default | Local only, own hospital's share | 0.116 ± 0.075 | 0.134 ± 0.063 | 0.850 ± 0.063 | 0.370 ± 0.043 |
+| default | Local only, all hospitals' DS2 | 0.107 ± 0.019 | 0.127 ± 0.076 | 0.830 ± 0.007 | 0.330 ± 0.052 |
+| default | FedAvg | 0.158 ± 0.029 | 0.465 ± 0.047 | 0.940 ± 0.008 | 0.491 ± 0.057 |
+| default | Centralised (upper bound) | 0.129 ± 0.062 | 0.380 ± 0.078 | 0.893 ± 0.020 | 0.423 ± 0.058 |
+
+Paired comparison with 1e: the same seed, the same records at each hospital and the same training order, so each row is this experiment minus 1e for one seed (positive = higher here), then the mean and std of those differences:
+
+| Method | Seed | Δ Macro-F1 | Δ Se S | Δ +P S | Δ Se V | Δ +P V |
+| --- | --- | --- | --- | --- | --- | --- |
+| Local only, own hospital's share | seed 0 | +0.016 | -0.017 | +0.029 | +0.034 | +0.067 |
+| Local only, own hospital's share | seed 1 | -0.019 | -0.050 | +0.038 | +0.022 | -0.127 |
+| Local only, own hospital's share | seed 2 | +0.045 | -0.011 | +0.135 | +0.068 | +0.051 |
+| Local only, own hospital's share | mean ± std | **+0.014 ± 0.032** | **-0.026 ± 0.021** | **+0.068 ± 0.059** | **+0.041 ± 0.024** | **-0.003 ± 0.108** |
+| Local only, all hospitals' DS2 | seed 0 | +0.028 | +0.006 | +0.122 | +0.021 | +0.034 |
+| Local only, all hospitals' DS2 | seed 1 | -0.011 | -0.008 | +0.010 | +0.045 | -0.042 |
+| Local only, all hospitals' DS2 | seed 2 | +0.019 | +0.010 | +0.063 | +0.061 | -0.019 |
+| Local only, all hospitals' DS2 | mean ± std | **+0.012 ± 0.020** | **+0.003 ± 0.009** | **+0.065 ± 0.056** | **+0.042 ± 0.020** | **-0.009 ± 0.039** |
+| FedAvg | seed 0 | +0.036 | +0.102 | +0.428 | +0.020 | -0.031 |
+| FedAvg | seed 1 | +0.093 | +0.119 | +0.335 | -0.011 | +0.061 |
+| FedAvg | seed 2 | +0.043 | +0.124 | +0.360 | +0.035 | -0.020 |
+| FedAvg | mean ± std | **+0.057 ± 0.031** | **+0.115 ± 0.011** | **+0.374 ± 0.048** | **+0.015 ± 0.023** | **+0.004 ± 0.050** |
+| Centralised (upper bound) | seed 0 | +0.076 | +0.018 | +0.158 | -0.026 | +0.188 |
+| Centralised (upper bound) | seed 1 | +0.060 | +0.137 | +0.389 | +0.029 | +0.017 |
+| Centralised (upper bound) | seed 2 | +0.021 | +0.040 | +0.198 | +0.057 | -0.018 |
+| Centralised (upper bound) | mean ± std | **+0.052 ± 0.028** | **+0.065 ± 0.063** | **+0.248 ± 0.124** | **+0.020 ± 0.042** | **+0.062 ± 0.110** |
+
+Communication (FedAvg):
+
+| Variant | Upload per hospital per round (MB) | Download per hospital per round (MB) | Total upload, all hospitals and rounds (MB) | Rounds to macro-F1 ≥ 0.8 | Rounds to 95% of centralised macro-F1 |
+| --- | --- | --- | --- | --- | --- |
+| default | 0.37 ± 0.00 | 0.74 ± 0.00 | 29.7 ± 0.0 | not reached (0/3) | 6.0 ± 1.7 |
+
+Download counts the round's base model and the aggregated model each hospital fetches to evaluate.
+
+Partition, seed 0 (training records per class at each hospital):
+
+| Variant | Hospital | Train | Held-out | train N | train S | train V | train F |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| all variants | hospital_a | 14034 | 13614 | 13224 | 19 | 782 | 9 |
+| all variants | hospital_b | 13463 | 12583 | 11811 | 744 | 900 | 8 |
+| all variants | hospital_c | 12245 | 11812 | 10571 | 102 | 1188 | 384 |
+| all variants | hospital_d | 11245 | 11670 | 10235 | 78 | 918 | 14 |
+
+Class F beats per hospital, training / held-out, for each seed (the rarest class; its recall rests on these few beats):
+
+| Variant | Hospital | seed 0 | seed 1 | seed 2 |
+| --- | --- | --- | --- | --- |
+| default | hospital_a | 9 / 11 | 373 / 0 | 20 / 3 |
+| default | hospital_b | 8 / 2 | 24 / 376 | 377 / 10 |
+| default | hospital_c | 384 / 364 | 15 / 12 | 4 / 2 |
+| default | hospital_d | 14 / 11 | 3 / 0 | 14 / 373 |
+
+Records (patients) per hospital and seed. DS1 records are the hospital's training data, DS2 records its held-out data; no record appears twice:
+
+| Seed | Hospital | DS1 records (training) | DS2 records (held-out) |
+| --- | --- | --- | --- |
+| 0 | hospital_a | 106, 108, 109, 114, 122, 215 | 111, 210, 214, 228, 232, 234 |
+| 0 | hospital_b | 124, 201, 203, 207, 209, 220 | 100, 117, 121, 200, 212, 231 |
+| 0 | hospital_c | 115, 116, 118, 205, 208 | 113, 202, 213, 219, 222 |
+| 0 | hospital_d | 101, 112, 119, 223, 230 | 103, 105, 123, 221, 233 |
+| 1 | hospital_a | 106, 112, 115, 116, 119, 208 | 100, 117, 212, 221, 231, 234 |
+| 1 | hospital_b | 108, 114, 124, 201, 205, 220 | 111, 121, 200, 202, 213, 233 |
+| 1 | hospital_c | 118, 122, 215, 223, 230 | 105, 123, 210, 214, 219 |
+| 1 | hospital_d | 101, 109, 203, 207, 209 | 103, 113, 222, 228, 232 |
+| 2 | hospital_a | 101, 118, 119, 124, 203, 223 | 105, 113, 200, 214, 222, 228 |
+| 2 | hospital_b | 106, 114, 116, 207, 208, 220 | 111, 117, 121, 210, 221, 231 |
+| 2 | hospital_c | 108, 109, 115, 209, 230 | 100, 103, 123, 202, 219 |
+| 2 | hospital_d | 112, 122, 201, 205, 215 | 212, 213, 232, 233, 234 |
+
+**Beat check** (`python -m experiments.check_mitdb_beats`, run before any training). Beats are segmented at the reference R-peak annotations, with no detector, as in de Chazal et al. (2004). Each beat runs from its R-peak for 1.2 × the median RR interval of its 10 s window, MLII lead at 125 Hz, zero-padded to 187 samples. Normalisation is per beat (min-max to [0, 1]): the Kaggle export's own data shows this (maximum exactly 1 and minimum exactly 0 in nearly every beat), although Kachuee et al. (2018) describe normalising per 10 s window. Beats extracted: DS1 N 45,841, S 943, V 3,788, F 415; DS2 N 44,233, S 1,837, V 3,221, F 388; 15 class-Q beats dropped, 52 beats skipped at record edges or in windows with a single beat.
+
+| Class | Source | Beats | Length in samples, median (p10-p90) | Share max = 1 | Share min = 0 | Share peaking at sample 0 |
+| --- | --- | --- | --- | --- | --- | --- |
+| N | PhysioNet extraction | 90,074 | 111 (85-155) | 1.000 | 0.978 | 0.402 |
+| N | Kaggle export | 90,589 | 106 (79-149) | 1.000 | 0.970 | 0.492 |
+| S | PhysioNet extraction | 2,780 | 110 (74-127) | 1.000 | 0.982 | 0.423 |
+| S | Kaggle export | 2,779 | 107 (58-187) | 0.936 | 0.973 | 0.465 |
+| V | PhysioNet extraction | 7,009 | 97 (82-137) | 1.000 | 0.993 | 0.349 |
+| V | Kaggle export | 7,236 | 114 (76-172) | 0.998 | 0.993 | 0.255 |
+| F | PhysioNet extraction | 803 | 84 (82-91) | 1.000 | 0.938 | 0.598 |
+| F | Kaggle export | 803 | 78 (69-87) | 1.000 | 0.766 | 0.669 |
+
+![PhysioNet beats next to Kaggle beats](results/mitdb_beat_check/beats.png)
+
+![Learning curves](results/mitdb_patientwise_rr_clipped/curves.png)
 
 ### 1d. Baselines: ECG, MIT-BIH (real recordings)
 
@@ -861,6 +981,8 @@ Partition, seed 0 (training records per class at each hospital):
 
 EfficientNet-B3 from random initialisation on 64x64 simulated phantoms. 10 rounds only: one round takes about 30 s per method on CPU.
 
+**Before the fix.** Scored with the BatchNorm statistics saved in the weights, as the platform did before each hospital refreshed them on its own training images (`results/xray_compare/`: held-out macro-F1 after 8 rounds 0.582 ± 0.060 saved, 0.990 ± 0.006 refreshed, simulated images). The harness still scores this way.
+
 *Config:* `experiments/configs/sim_xray_baselines.yaml`. Data: simulated XRAY. Partition: natural. 10 rounds × 2 local epochs, batch 32, learning rate 0.003. Seeds: 0, 1, 2. Values are mean ± std over seeds, final round, held-out splits pooled over hospitals.
 
 | Variant | Method | Seeds | Macro-F1 | Accuracy | F1 (positive) | Recall no finding | Recall finding |
@@ -1033,6 +1155,53 @@ Class F beats per hospital, training / held-out, for each seed (the rarest class
 ![Learning curves](results/sim_ecg_privacy/curves.png)
 
 ![Final macro-F1](results/sim_ecg_privacy/final_f1.png)
+
+### 3d. DP-SGD: diabetes, simulated hospitals, platform defaults
+
+Fixed before any run (26 December 2026); nothing below was changed after seeing a result. The platform's record-level DP-SGD at each hospital with its default settings: every record's gradient clipped to C = 1.0, Gaussian noise multiplier sigma = 1.1, delta = 1e-5, Poisson sampling with q = batch size / n. Epsilon is each hospital's own RDP accountant after the round, as the hospital reports it; the tables show the largest of the four. To measure the whole curve the budget cap (max_epsilon) is raised for this run only; the report names the round from which the platform's default budget of 10 would stop inviting each hospital. As in the platform, under DP-SGD batch normalisation is frozen and class weighting is off. Otherwise the platform's diabetes settings (MLP): FedAvg, 30 rounds of 2 local epochs, batch 32, learning rate 0.003, the same simulated hospitals; 3 seeds.
+
+*Config:* `experiments/configs/sim_diabetes_dp_sgd.yaml`. Data: simulated DIABETES. Partition: natural. 30 rounds × 2 local epochs, batch 32, learning rate 0.003. Seeds: 0, 1, 2. Values are mean ± std over seeds, final round, held-out splits pooled over hospitals.
+
+| Variant | Method | Seeds | Macro-F1 | Accuracy | F1 (positive) | Recall no diabetes | Recall diabetes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| no DP | FedAvg | 3 | 0.755 ± 0.010 | 0.796 ± 0.003 | 0.655 ± 0.027 | 0.884 ± 0.048 | 0.612 ± 0.086 |
+| DP-SGD (C = 1.0, sigma = 1.1) | FedAvg | 3 | 0.658 ± 0.082 | 0.760 ± 0.016 | 0.475 ± 0.167 | 0.936 ± 0.072 | 0.379 ± 0.219 |
+
+Predicted-class distribution (share of held-out beats assigned to each class, final round):
+
+| Variant | Method | Predicted no diabetes | Predicted diabetes |
+| --- | --- | --- | --- |
+| no DP | FedAvg | 0.725 ± 0.058 | 0.275 ± 0.058 |
+| DP-SGD (C = 1.0, sigma = 1.1) | FedAvg | 0.834 ± 0.121 | 0.166 ± 0.121 |
+
+Per round (pooled held-out records of the four hospitals). ε: each hospital's own RDP accountant under DP-SGD (δ = 1e-5), the largest of the four:
+
+| Round | no DP: accuracy | no DP: macro-F1 | DP-SGD (C = 1.0, sigma = 1.1): accuracy | DP-SGD (C = 1.0, sigma = 1.1): macro-F1 | DP-SGD (C = 1.0, sigma = 1.1): ε |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0.615 ± 0.126 | 0.471 ± 0.074 | 0.577 ± 0.141 | 0.444 ± 0.067 | 6.01 ± 0.00 |
+| 2 | 0.698 ± 0.034 | 0.502 ± 0.096 | 0.663 ± 0.029 | 0.435 ± 0.021 | 7.94 ± 0.00 |
+| 3 | 0.710 ± 0.027 | 0.532 ± 0.095 | 0.686 ± 0.018 | 0.436 ± 0.032 | 9.50 ± 0.00 |
+| 5 | 0.746 ± 0.023 | 0.626 ± 0.074 | 0.686 ± 0.016 | 0.426 ± 0.034 | 12.64 ± 0.00 |
+| 10 | 0.791 ± 0.011 | 0.739 ± 0.018 | 0.689 ± 0.018 | 0.449 ± 0.074 | 18.11 ± 0.00 |
+| 15 | 0.794 ± 0.012 | 0.749 ± 0.018 | 0.701 ± 0.034 | 0.485 ± 0.137 | 22.10 ± 0.00 |
+| 20 | 0.793 ± 0.000 | 0.749 ± 0.014 | 0.718 ± 0.033 | 0.540 ± 0.149 | 26.09 ± 0.00 |
+| 25 | 0.791 ± 0.003 | 0.748 ± 0.014 | 0.744 ± 0.032 | 0.601 ± 0.141 | 30.08 ± 0.00 |
+| 30 | 0.796 ± 0.003 | 0.755 ± 0.010 | 0.760 ± 0.016 | 0.658 ± 0.082 | 34.07 ± 0.00 |
+
+DP-SGD (C = 1.0, sigma = 1.1): with the platform's default budget (ε ≤ 10) a hospital is not invited to a round that would take it past the budget: hospital_a from round 6, hospital_b from round 5, hospital_c from round 4, hospital_d from round 4 (first round past it, in any seed).
+
+Partition, seed 0 (training records per class at each hospital):
+
+| Variant | Hospital | Train | Held-out | train neg | train pos |
+| --- | --- | --- | --- | --- | --- |
+| all variants | hospital_a | 195 | 65 | 125 | 70 |
+| all variants | hospital_b | 150 | 50 | 104 | 46 |
+| all variants | hospital_c | 120 | 40 | 95 | 25 |
+| all variants | hospital_d | 112 | 38 | 61 | 51 |
+
+![Learning curves](results/sim_diabetes_dp_sgd/curves.png)
+
+![Final macro-F1](results/sim_diabetes_dp_sgd/final_f1.png)
 
 ### 5. FedProx vs FedAvg under strong label skew: ECG, simulated
 
@@ -1220,6 +1389,27 @@ for the project owner to decide.
    non-determinism in multi-threaded PyTorch CPU training (as in item 3). 3c's DP rows are compared with
    3c's own reference.
 
+9. **1f was run on raw RR inputs; the app clips them.** Since `37a878d` the platform clips each RR input to
+   0.2-4.0 times the record's average RR. 51 RR values, in 49 of MIT-BIH's 100,666 beats (records 201,
+   207, 208 and 232), lie above 4.0; none lies below 0.2. 1f was run before the clip. It stays as reported,
+   and its config says `rr_clip: false`.
+
+   In the final check (December 2026), 1f was rerun with the clip: "1f, with RR inputs clipped as in the
+   app", above. Everything else was the same: records, hospitals, seeds, training order and evaluation.
+
+   | FedAvg | 1f (raw RR) | 1f with the clip |
+   | --- | --- | --- |
+   | Macro-F1 | 0.477 ± 0.013 | 0.467 ± 0.038 |
+   | Se S | 0.190 ± 0.029 | 0.158 ± 0.029 |
+   | Paired Δ macro-F1 over 1e | +0.068 ± 0.010 | +0.057 ± 0.031 |
+
+   - With the clip, FedAvg is still above 1e on every seed.
+   - Per seed, the clip moved FedAvg macro-F1 by -0.043, +0.027 and -0.015 (seeds 0-2): the mean is close
+     and the spread is wider.
+   - **The clipped rerun, not 1f, is the setting that matches the app.**
+   - Its seed 2 FedAvg run took 15,842 s of wall-clock time, against 962-2,081 s for the other seeds; as in
+     item 6, this affects only wall-clock time, which is not reported.
+
 ## Discussion
 
 Every number below is quoted from the tables above (mean ± std over three seeds, final round). Statements
@@ -1233,8 +1423,10 @@ generated by this project, so how easy they are to learn reflects the generator,
 ECG reaches macro-F1 0.987 ± 0.004 with FedAvg and 1.000 ± 0.000 centralised (1a); the simulated EHR task is
 harder (FedAvg 0.666 ± 0.010, 1b). In 1b, class weighting moves FedAvg's recall of the adverse outcome from
 0.341 ± 0.020 to 0.674 ± 0.037, at the cost of recall on the majority class (0.945 → 0.766), so it is a
-working switch, not a free gain. Simulated X-ray ran for 10 rounds only; FedAvg (0.527 ± 0.136) is far below
-centralised (0.982 ± 0.021) and has not converged.
+working switch, not a free gain. Simulated X-ray ran for 10 rounds only; before the fix (BatchNorm statistics
+saved in the weights), FedAvg (0.527 ± 0.136) was far below centralised (0.982 ± 0.021) and had not converged.
+With the statistics refreshed at each hospital (`results/xray_compare/`, 8 rounds, a separate run), held-out
+macro-F1 was 0.990 ± 0.006 against 0.582 ± 0.060 without.
 
 ### Headline: patient-wise MIT-BIH (1e)
 

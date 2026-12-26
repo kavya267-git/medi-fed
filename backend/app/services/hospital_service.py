@@ -30,6 +30,18 @@ REGISTERED = "registered"
 _CHECK_FIELDS = ("passed", "train_records", "val_records", "label_counts", "problems")
 
 
+def public_data_summary(summary: Optional[dict]) -> Dict[str, dict]:
+    """The data summary as the API shows it: without the hospital's RDP vector (255 numbers per modality that
+    only the coordinator's privacy-budget check uses)."""
+    shown: Dict[str, dict] = {}
+    for modality, entry in (summary or {}).items():
+        entry = dict(entry or {})
+        if isinstance(entry.get("privacy"), dict):
+            entry["privacy"] = {k: v for k, v in entry["privacy"].items() if k != "rdp"}
+        shown[modality] = entry
+    return shown
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -222,7 +234,7 @@ class HospitalService:
             "kind": hospital["kind"],
             "online": hospital["online"],
             "modalities": hospital["modalities"] or [],
-            "data_summary": hospital["data_summary"] or {},
+            "data_summary": public_data_summary(hospital["data_summary"]),
             "is_simulated": hospital["is_simulated"],
             "last_activity_at": hospital["last_activity_at"],
             "current_round": current,

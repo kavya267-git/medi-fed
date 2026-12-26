@@ -1,4 +1,6 @@
 # Optional. The app detects each of these and uses it when present.
+# statsmodels, prophet and cmdstanpy are pinned to the versions behind the forecasting results.
+# shapely, geopandas and shap were not installed for any reported result, so only a minimum is given.
 
 # Robust region adjacency and non-GeoJSON boundary files (Shapefile, GeoPackage).
 shapely>=2.0
@@ -6,11 +8,12 @@ geopandas>=0.14
 
 # Adds a full ARIMA(p,d,q) candidate to the forecast comparison (and the backtest in
 # experiments/forecasting.py).
-statsmodels>=0.14
+statsmodels==0.15.0
 
 # Adds Prophet to the forecast comparison and the backtest. The first forecast of a
 # region and disease then takes several seconds; results are cached until the data changes.
-prophet>=1.1.5
+prophet==1.5.0
+cmdstanpy==1.3.2     # Prophet's Stan backend
 
 # Lets EXPLAINER_BACKEND=shap-library use the shap package's KernelExplainer
 # instead of the built-in Shapley estimator.

@@ -37,8 +37,16 @@ function GlobalMetrics({ round }) {
   )
 }
 
+/** "1.84 of 10" for a hospital's privacy spending under DP-SGD (from its round metrics), or a dash. */
+export function privacyUsed(privacy) {
+  if (!privacy || privacy.epsilon_spent === null || privacy.epsilon_spent === undefined) return DASH
+  return `${formatNumber(privacy.epsilon_spent, 2)} of ${formatNumber(privacy.max_epsilon, privacy.max_epsilon % 1 ? 1 : 0)}`
+}
+
 export function ParticipantsTable({ round }) {
   const coefficients = round.config?.aggregation?.coefficients || {}
+  const dpSgd = Boolean(round.config?.differential_privacy?.enabled) && round.config.differential_privacy.mechanism !== 'update'
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse">
@@ -52,6 +60,13 @@ export function ParticipantsTable({ round }) {
             <Th align="right">
               <span title={F1_KIND[round.modality]?.full}>Local model F1{F1_KIND[round.modality] ? `, ${F1_KIND[round.modality].short}` : ''}</span>
             </Th>
+            {dpSgd ? (
+              <Th align="right">
+                <span title="Privacy this hospital has spent on this model so far (epsilon, delta 1e-5), against its maximum">
+                  Privacy budget (ε used)
+                </span>
+              </Th>
+            ) : null}
             <Th>Update check</Th>
           </tr>
         </thead>
@@ -72,6 +87,7 @@ export function ParticipantsTable({ round }) {
                 </Td>
                 <Td align="right">{lastEpoch ? lastEpoch.loss.toFixed(3) : DASH}</Td>
                 <Td align="right">{validation ? formatPercent(validation.f1) : DASH}</Td>
+                {dpSgd ? <Td align="right">{privacyUsed(participant.local_metrics?.privacy)}</Td> : null}
                 <Td className="whitespace-nowrap">
                   <ScreeningCell screening={participant.screening} />
                 </Td>
@@ -127,6 +143,35 @@ function FlaggedUpdates({ round }) {
         <p className="mt-2">Recorded in the audit log. Nothing was rejected automatically.</p>
       </Note>
     </div>
+  )
+}
+
+/** DP-SGD: hospitals this round did not invite because it would have taken them past their privacy budget. */
+export function NotInvitedForPrivacy({ round }) {
+  const leftOut = round.config?.privacy_not_invited || []
+  if (!leftOut.length) return null
+  return (
+    <Note title={`${leftOut.length} hospital${leftOut.length === 1 ? ' was' : 's were'} not invited: privacy budget`}>
+      <ul className="mt-1 space-y-1">
+        {leftOut.map((p) => (
+          <li key={p.hospital_id}>
+            <span className="font-medium">{p.hospital_name || p.hospital_id}</span>: {p.reason}.
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2">Each would have declined the round itself, so none was asked to spend budget on it. Recorded in the audit log.</p>
+    </Note>
+  )
+}
+
+/** A model still labelled experimental (X-ray) says so, and why, above its rounds. */
+export function ExperimentalModelNote({ modality }) {
+  const text = MODALITIES[modality]?.experimental
+  if (!text) return null
+  return (
+    <Note tone="warn" title={`${MODALITIES[modality].label} model: experimental`} className="mb-5">
+      {text}
+    </Note>
   )
 }
 
@@ -248,6 +293,7 @@ function RoundPanel({ roundId, hospitals, canManage, onChanged }) {
               {round.error || 'No reason was recorded.'} The global model was not changed.
             </Note>
           ) : null}
+          <NotInvitedForPrivacy round={round} />
           <DroppedHospitals round={round} />
           {active && deadlineText(round) ? <p className="text-xs text-muted">{deadlineText(round)}</p> : null}
           {actionError ? (
@@ -283,7 +329,11 @@ function RoundPanel({ roundId, hospitals, canManage, onChanged }) {
               { term: 'Deadline', value: config.deadline ? `${config.deadline.seconds} s per stage` : 'None' },
               {
                 term: 'Differential privacy',
-                value: dp.enabled ? `On: clip ${dp.clip_norm}, noise ×${dp.noise_multiplier} (prototype)` : 'Off',
+                value: dp.enabled
+                  ? dp.mechanism === 'update'
+                    ? `On (update-level): clip ${dp.clip_norm}, noise ×${dp.noise_multiplier}`
+                    : `DP-SGD (RDP accountant): clip ${dp.clip_norm}, noise ×${dp.noise_multiplier}, max ε ${dp.max_epsilon ?? 10}`
+                  : 'Off',
               },
               { term: 'Duration', value: durationBetween(round.started_at, round.ended_at) },
             ]}
@@ -404,14 +454,17 @@ export default function FederatedLearning() {
           }}
           options={MODALITY_ORDER.map((m) => ({ value: m, label: MODALITIES[m].label }))}
         />
-        <p className="text-sm text-muted">
-          {activeRound
-            ? `Round ${activeRound.id} is running. A new ${MODALITIES[modality].label} round can start when it finishes.`
-            : canManage
-              ? `${MODALITIES[modality].name}: target architecture ${MODALITIES[modality].target}.`
-              : 'Your role can follow rounds but not start them.'}
-        </p>
+        {state.error?.kind === 'forbidden' ? null : (
+          <p className="text-sm text-muted">
+            {activeRound
+              ? `Round ${activeRound.id} is running. A new ${MODALITIES[modality].label} round can start when it finishes.`
+              : canManage
+                ? `${MODALITIES[modality].name}: target architecture ${MODALITIES[modality].target}.`
+                : 'Your role can follow rounds but not start them.'}
+          </p>
+        )}
       </div>
+      <ExperimentalModelNote modality={modality} />
 
       <AsyncView state={state} what="federated rounds">
         {({ hospitals }) => (

@@ -119,7 +119,8 @@ def test_csv_export_is_stamped_on_top_and_in_every_row_and_audited(app_client):
     response = app_client.get("/api/officer/situation.csv", headers=north)
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
     assert "SIMULATED-situation-report.csv" in response.headers["content-disposition"]
-    lines = response.text.splitlines()
+    assert response.content.startswith(bytes([0xEF, 0xBB, 0xBF]))  # UTF-8 BOM, for Excel
+    lines = response.content.decode("utf-8-sig").splitlines()
     assert lines[0] == f"# {WATERMARK}"
     data = [line for line in lines if not line.startswith("#")]
     assert data[0].startswith("data_flag,")
@@ -139,6 +140,23 @@ def test_pdf_export_carries_the_watermark_on_every_page(app_client):
     assert len(pages) >= 1
     for page in pages:
         assert WATERMARK in page.extract_text()
+
+
+def test_pdf_cells_wrap_instead_of_cutting_text(app_client):
+    """The Note column used to cut its text mid-word ("...the weeks befor"); cells now wrap."""
+    import csv
+
+    from pypdf import PdfReader
+
+    north = login(app_client, "officer_north@fl-healthcare.demo")
+    exported = app_client.get("/api/officer/situation.csv", headers=north).content.decode("utf-8-sig")
+    rows = list(csv.DictReader(line for line in exported.splitlines() if not line.startswith("#")))
+    notes = {row["forecast_note"] for row in rows if row["forecast_note"]}
+    assert notes, "the simulated data has regions without a forecast, so some notes are expected"
+    pdf = app_client.get("/api/officer/situation.pdf", headers=north).content
+    words = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages).split()
+    for note in notes:
+        assert note.split()[-1] in words, f"note cut short: {note!r}"
 
 
 # ------------------------------------------------------------------ alerts

@@ -28,7 +28,9 @@ def main() -> int:
     args = parser.parse_args()
 
     defaults = HERE / "medifed_agent" / "defaults.py"
-    original = defaults.read_text(encoding="utf-8")
+    # Kept as bytes and restored byte for byte: writing text back would turn LF into CRLF on Windows and leave a
+    # tracked file modified after every build. Without --server the file is not touched at all.
+    original = defaults.read_bytes()
     if args.server:
         defaults.write_text(
             '"""Build-time defaults, written by build_agent.py --server for this build."""\n\n'
@@ -43,7 +45,8 @@ def main() -> int:
             check=True,
         )
     finally:
-        defaults.write_text(original, encoding="utf-8")
+        if args.server:
+            defaults.write_bytes(original)
     folder = DIST / "MediFed-Hospital-Agent"
     (folder / "README.txt").write_text(
         "MediFed Hospital Agent\n======================\n\n"

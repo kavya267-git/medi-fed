@@ -136,7 +136,7 @@ def check_small_cells(reported_counts: Iterable[Optional[int]], threshold: int) 
 
 
 def check_differential_privacy(latest_dp_reports: Iterable[dict]) -> dict:
-    title = "Differential privacy on model updates (prototype)"
+    title = "Differential privacy (DP-SGD, RDP accountant)"
     reports = [r for r in latest_dp_reports if r is not None]
     if not reports:
         return _result("differential_privacy", title, INFO, "No model updates have been received yet.")
@@ -156,12 +156,14 @@ def check_differential_privacy(latest_dp_reports: Iterable[dict]) -> dict:
             WARN,
             f"Enabled for {enabled} of {len(reports)} updates. The cumulative bound only holds if every round uses it.",
         )
-    return _result(
-        "differential_privacy",
-        title,
-        PASS,
-        f"Clipping and Gaussian noise applied to all {len(reports)} updates. Prototype accounting - see assumptions.",
+    sgd = sum(1 for r in reports if r.get("enabled") and r.get("mechanism") == "DP-SGD (RDP accountant)")
+    how = (
+        "record-level DP-SGD (per-record clipping and Gaussian noise in local training), accounted per hospital "
+        "with an RDP accountant"
+        if sgd == len(reports)
+        else "clipping and Gaussian noise (DP-SGD, or the earlier update-level mechanism for older rounds)"
     )
+    return _result("differential_privacy", title, PASS, f"All {len(reports)} updates were trained with {how}.")
 
 
 def check_transport(api_base_url: str, demo_mode: bool) -> dict:

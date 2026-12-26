@@ -40,7 +40,8 @@ def forecast_status(user: Dict[str, Any] = Depends(permitted("situation_report")
 def situation_csv(user: Dict[str, Any] = Depends(permitted("situation_report")), ctx: AppContext = Depends(get_ctx)):
     body = ctx.situation.export_csv(jurisdiction_of(user), user["email"])
     return Response(
-        body,
+        # Starts with a UTF-8 byte-order mark, so Excel reads the file as UTF-8 (without it, dashes are garbled).
+        body.encode("utf-8-sig"),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{_filename(user, ctx, "csv")}"'},
     )

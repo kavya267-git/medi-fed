@@ -58,9 +58,14 @@ class AgentSession:
     # ---------------------------------------------------------- identity
     def identify(self, server: str, token: str, hospital_id: Optional[str] = None) -> dict:
         """The hospital this token belongs to. Built-in demo hospitals (hospital_a-d) need their id as well."""
-        server = server.strip().rstrip("/")
-        if not server.startswith(("https://", "http://")):
-            raise AgentError("The server address must start with https:// (or http:// on a local network).")
+        from ml.training.http_transport import InsecureServerError, check_server_url
+
+        if not (server or "").strip():
+            raise AgentError("Enter the server address your coordinator sent you (it starts with https://).")
+        try:
+            server = check_server_url(server)
+        except InsecureServerError as exc:
+            raise AgentError(str(exc)) from exc
         if not token.strip():
             raise AgentError("Paste your hospital's node token first.")
         transport = HttpTransport(server, token.strip(), timeout=30.0)
@@ -228,6 +233,55 @@ class AgentSession:
         from ml.prediction.local import available_models
 
         return available_models(self.models_dir)
+
+    def ecg_model_info(self) -> Optional[dict]:
+        """The saved global ECG model's info, or None when there is none on this computer yet."""
+        from ml.prediction.ecg import ecg_model_available
+
+        return ecg_model_available(self.models_dir)
+
+    def ecg_predictor(self):
+        """A heartbeat labeller for the saved global ECG model. Runs on this machine only."""
+        from ml.prediction.ecg import ECGPredictor, load_ecg_model
+        from ml.prediction.local import PredictionUnavailable
+
+        info = self.ecg_model_info() or {}
+        key = ("ecg", info.get("sha256"))
+        cached = getattr(self, "_ecg_predictor", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        try:
+            predictor = ECGPredictor(load_ecg_model(self.models_dir))
+        except PredictionUnavailable as exc:
+            raise AgentError(str(exc)) from exc
+        self._ecg_predictor = (key, predictor)
+        return predictor
+
+    def xray_model_info(self) -> Optional[dict]:
+        """The saved global X-ray model's info, or None when there is none on this computer yet."""
+        from ml.prediction.xray import xray_model_available
+
+        return xray_model_available(self.models_dir)
+
+    def xray_predictor(self, folder: Optional[Path] = None):
+        """A chest X-ray classifier for the saved global X-ray model, at the size of this hospital's own X-ray
+        training images (``folder``), with BatchNorm statistics refreshed on those images, as in the hospital's
+        evaluation after a round. Runs on this machine only."""
+        from ml.prediction.local import PredictionUnavailable
+        from ml.prediction.xray import XrayPredictor, load_xray_model, training_image_size, with_local_batchnorm
+
+        info = self.xray_model_info() or {}
+        key = ("xray", info.get("sha256"), str(folder) if folder else None)
+        cached = getattr(self, "_xray_predictor", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        try:
+            model = with_local_batchnorm(load_xray_model(self.models_dir), folder)
+            predictor = XrayPredictor(model, training_image_size(folder))
+        except PredictionUnavailable as exc:
+            raise AgentError(str(exc)) from exc
+        self._xray_predictor = (key, predictor)
+        return predictor
 
     def predictor(self, modality: str, folder: Optional[Path]):
         """A predictor for the saved global model, filling gaps from this hospital's own training records.

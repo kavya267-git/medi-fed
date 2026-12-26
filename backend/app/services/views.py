@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from app.federated import coordinator as rounds
+from app.federated.privacy_budget import valid_rdp
 from app.services.context import AppContext
 from app.services.model_registry import STATUS_INITIAL
 from app.services.permissions import AUDIT_READER_ROLES, HOSPITAL_ROLES
@@ -32,6 +33,24 @@ def sanitize_data_summary(summary: Optional[dict]) -> Dict[str, dict]:
             }
         except (TypeError, ValueError):
             continue
+        privacy = entry.get("privacy")
+        if isinstance(privacy, dict):
+            # DP-SGD spending from the hospital's own accountant: its epsilon, delta and rounds, its RDP at each
+            # order (so the coordinator can tell whether a next round fits the budget) and its own cap, if any.
+            # All of these depend on the noise and sampling settings only, never on a record.
+            try:
+                eps, delta, rounds = float(privacy["epsilon_spent"]), float(privacy["delta"]), int(privacy["rounds_with_dp"])
+                if eps >= 0 and 0 < delta < 1 and rounds >= 0 and eps == eps:
+                    kept = {"epsilon_spent": eps, "delta": delta, "rounds_with_dp": rounds}
+                    rdp = valid_rdp(privacy.get("rdp"))
+                    if rdp is not None:
+                        kept["rdp"] = rdp
+                    own_cap = privacy.get("own_max_epsilon")
+                    if isinstance(own_cap, (int, float)) and not isinstance(own_cap, bool) and 0 < own_cap < 1e6:
+                        kept["own_max_epsilon"] = float(own_cap)
+                    clean[modality]["privacy"] = kept
+            except (KeyError, TypeError, ValueError):
+                pass
     return clean
 
 

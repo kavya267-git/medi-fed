@@ -30,6 +30,14 @@ from ml.common.tabular import is_tabular
 from ml.common.types import TrainConfig
 from ml.common.weights import architecture_signature, weights_from_bytes, weights_to_bytes
 from ml.ehr.imputation import MissingnessConfig
+from ml.privacy.accountant import RDPAccountant, rdp_state
+from ml.privacy.dp_sgd import (
+    DPSGDConfig,
+    PrivacyBudgetExhausted,
+    round_report,
+    sampling_rate,
+    steps_per_round,
+)
 from ml.registry import get_adapter
 from ml.training.local_trainer import evaluate_on_local_data, load_training_splits, train_on_local_data
 
@@ -58,6 +66,11 @@ class CoordinatorTransport(Protocol):
 
     def report_failure(self, round_id: str, hospital_id: str, stage: str, message: str) -> None: ...
 
+    # Secure aggregation only (rounds with ``secure_aggregation.enabled``):
+    def register_secagg_key(self, round_id: str, hospital_id: str, public_key: str) -> dict: ...
+
+    def secagg_keys(self, round_id: str, hospital_id: str) -> dict: ...
+
 
 class HospitalNode:
     def __init__(
@@ -76,15 +89,98 @@ class HospitalNode:
         #: When set, the aggregated model downloaded for evaluation is kept here (bytes) so the node can save it.
         self.keep_result_model = False
         self.last_result_model: Optional[bytes] = None
+        #: This round's secure-aggregation key pairs; the private keys never leave this object.
+        self._secagg_keys: dict = {}
+        #: How long to wait for every hospital's public key before giving up (seconds).
+        self.secagg_wait_seconds = 900.0
+        #: This hospital's own privacy cap. A round's max_epsilon can only lower it; None = use the round's.
+        self.max_epsilon: Optional[float] = None
+        #: Where the privacy accountant of each modality is kept (this hospital's own storage).
+        self.privacy_dir = self.data_dir / "privacy"
 
     # ------------------------------------------------------------- metadata
     def data_summary(self) -> dict:
-        """Counts and provenance only."""
-        return local_data_summary(self.data_dir)
+        """Counts and provenance only, plus, per modality, the privacy this hospital has spent under DP-SGD
+        (epsilon, delta, rounds and the RDP at each order: its own accountant's state, which depends on the noise
+        and sampling settings only), so the coordinator shows the hospital's real budget even when its own records
+        are older or were reset, and does not invite it to a round it would have to decline."""
+        summary = local_data_summary(self.data_dir)
+        for modality, entry in summary.items():
+            path = self.privacy_dir / f"{modality}.json"
+            if path.exists():
+                accountant = self.accountant(modality)
+                report = accountant.report()
+                entry["privacy"] = {"epsilon_spent": report["epsilon"], "delta": report["delta"],
+                                    "rounds_with_dp": report["rounds"], **rdp_state(accountant)}
+                if self.max_epsilon is not None:
+                    entry["privacy"]["own_max_epsilon"] = float(self.max_epsilon)
+        return summary
 
     # ---------------------------------------------------------------- round
     def join(self, round_id: str) -> dict:
-        return self.transport.join_round(round_id, self.hospital_id, self.data_summary())
+        info = self.transport.join_round(round_id, self.hospital_id, self.data_summary())
+        if (info.get("secure_aggregation") or {}).get("enabled"):
+            from analytics.privacy.secure_aggregation import KeyPair
+
+            keys = KeyPair.generate()  # fresh for every round
+            self._secagg_keys[round_id] = keys
+            self.transport.register_secagg_key(round_id, self.hospital_id, keys.public_b64)
+        return info
+
+    def _peer_keys(self, round_id: str) -> dict:
+        """Wait until every selected hospital has sent its public key, then return them all."""
+        import time
+
+        waited, delay = 0.0, 0.5
+        while True:
+            answer = self.transport.secagg_keys(round_id, self.hospital_id)
+            if answer.get("ready"):
+                return answer["public_keys"]
+            if answer.get("status") not in (None, "WAITING_FOR_CLIENTS", "TRAINING", "UPDATES_RECEIVING"):
+                raise RuntimeError(f"Round {round_id} is {answer.get('status')}; secure aggregation cannot continue")
+            if waited >= self.secagg_wait_seconds:
+                raise RuntimeError(
+                    f"Still waiting for {answer.get('waiting_for')} hospital(s) to send their secure-aggregation key"
+                )
+            time.sleep(delay)
+            waited += delay
+            delay = min(delay * 1.5, 5.0)
+
+    # ------------------------------------------------------------- privacy
+    def accountant(self, modality: str, delta: float = 1e-5) -> RDPAccountant:
+        """This hospital's cumulative DP-SGD spending on one modality's data (kept across rounds and restarts)."""
+        return RDPAccountant.load(self.privacy_dir / f"{modality}.json", delta)
+
+    def privacy_budget(self, modality: str, delta: float = 1e-5) -> dict:
+        accountant = self.accountant(modality, delta)
+        return {**accountant.report(), "modality": modality}
+
+    def _dp_sgd_config(self, settings: DPConfig) -> DPSGDConfig:
+        cap = settings.max_epsilon if self.max_epsilon is None else min(settings.max_epsilon, self.max_epsilon)
+        return DPSGDConfig(settings.clip_norm, settings.noise_multiplier, settings.delta, cap)
+
+    def check_privacy_budget(self, round_id: str, round_info: dict) -> Optional[dict]:
+        """Before training: the DP-SGD settings and the epsilon after this round, or raises
+        ``PrivacyBudgetExhausted`` when the round would take this hospital past its max_epsilon."""
+        settings = DPConfig.from_dict(round_info.get("differential_privacy"))
+        if not settings.enabled or settings.mechanism != "dp-sgd":
+            return None
+        dp = self._dp_sgd_config(settings)
+        modality = round_info["modality"]
+        training = round_info["training"]
+        train, _, _ = load_training_splits(self.data_dir, modality, MissingnessConfig.from_dict(training.get("missingness")))
+        n, batch, epochs = len(train), int(training["batch_size"]), int(training["local_epochs"])
+        accountant = self.accountant(modality, dp.target_delta)
+        spent = accountant.epsilon()
+        after = accountant.preview(sampling_rate(n, batch), dp.noise_multiplier, steps_per_round(n, batch, epochs))
+        if after > dp.max_epsilon:
+            raise PrivacyBudgetExhausted(
+                f"privacy budget exhausted for {modality.upper()}: this hospital has spent epsilon {spent:.2f} of "
+                f"{dp.max_epsilon:g} (delta {dp.target_delta:g}); this round would bring it to {after:.2f}, so the "
+                "hospital does not take part"
+            )
+        return {"config": dp, "n": n, "batch_size": batch, "local_epochs": epochs, "epsilon_before": spent,
+                "epsilon_after": after}
 
     def train_and_submit(self, round_id: str, round_info: dict) -> dict:
         modality = round_info["modality"]
@@ -103,13 +199,30 @@ class HospitalNode:
             proximal_mu=float(training.get("proximal_mu", 0.0)),
         )
         missingness = MissingnessConfig.from_dict(training.get("missingness"))
-        output = train_on_local_data(self.data_dir, modality, global_weights, config, self.backend, missingness)
+        dp_config = DPConfig.from_dict(round_info.get("differential_privacy"))
+        budget = self.check_privacy_budget(round_id, round_info)  # raises when the budget would be exceeded
+        output = train_on_local_data(
+            self.data_dir, modality, global_weights, config, self.backend, missingness,
+            dp_sgd=budget["config"] if budget else None,
+        )
 
         self.last_update_norm = update_norm(global_weights, output.weights)
-        dp_config = DPConfig.from_dict(round_info.get("differential_privacy"))
-        private_weights, dp_report = privatize_update(
-            global_weights, output.weights, dp_config, np.random.default_rng(seed + 1)
-        )
+        if budget:
+            # Record-level DP-SGD: the noise is already in the training; the update is sent as trained.
+            dp = budget["config"]
+            accountant = self.accountant(modality, dp.target_delta)
+            epsilon = accountant.step(round_id, sampling_rate(budget["n"], budget["batch_size"]), dp.noise_multiplier,
+                                      steps_per_round(budget["n"], budget["batch_size"], budget["local_epochs"]))
+            accountant.save(self.privacy_dir / f"{modality}.json")
+            private_weights = output.weights
+            dp_report = round_report(dp, budget["n"], budget["batch_size"], budget["local_epochs"], epsilon,
+                                     len(accountant.rounds))
+            dp_report.update(rdp_state(accountant))  # the coordinator checks the next round against it
+        else:
+            # Disabled, or the update-level mechanism kept for the experiments.
+            private_weights, dp_report = privatize_update(
+                global_weights, output.weights, dp_config, np.random.default_rng(seed + 1)
+            )
         metrics = {
             "training_history": output.history,
             "local_validation": output.local_validation,
@@ -118,9 +231,26 @@ class HospitalNode:
             "backend": adapter.backend,
             "architecture": adapter.architecture,
         }
+        if budget:
+            # Aggregates only: what this hospital has spent, for the round page's privacy column.
+            metrics["privacy"] = {k: dp_report[k] for k in ("mechanism", "epsilon_spent", "delta", "max_epsilon", "rounds_with_dp")}
         if output.missing_values is not None:
             metrics["missing_values"] = output.missing_values
-        payload = weights_to_bytes(private_weights)
+        signature = architecture_signature(private_weights, f"{adapter.backend}:{adapter.architecture}")
+        if (round_info.get("secure_aggregation") or {}).get("enabled"):
+            from analytics.privacy.secure_aggregation import mask_update
+
+            keys = self._secagg_keys.get(round_id)
+            if keys is None:
+                raise RuntimeError("This node has no secure-aggregation key for the round; it must join first")
+            # Only the masked upload leaves the hospital; the coordinator can recover the sum, not this update.
+            masked = mask_update(
+                private_weights, output.num_samples, round_id, self.hospital_id, keys, self._peer_keys(round_id)
+            )
+            payload = weights_to_bytes(masked)
+            metrics["secure_aggregation"] = True
+        else:
+            payload = weights_to_bytes(private_weights)
         self.last_update_bytes = len(payload)
         return self.transport.submit_update(
             round_id,
@@ -129,7 +259,7 @@ class HospitalNode:
             output.num_samples,
             metrics,
             dp_report,
-            architecture_signature(private_weights, f"{adapter.backend}:{adapter.architecture}"),
+            signature,
         )
 
     def evaluate_and_report(self, round_id: str, round_info: dict) -> dict:

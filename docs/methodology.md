@@ -7,8 +7,8 @@ What each part of the system computes, and what it does not claim.
 | Modality | Task | Model (PyTorch) | Input |
 | --- | --- | --- | --- |
 | EHR | Adverse in-hospital outcome, binary | TabNet: 3 attention steps, 16-d decision and attention embeddings, sparsemax masks, ghost batch norm, sparsity regulariser | 14 structured features, standardised with fixed clinical reference values |
-| ECG | Beat class N / S / V / F, 4 classes | Three 1-D conv blocks (32, 64, 64) → BiLSTM (64 per direction) → mean pool → linear | 187-sample beat window (125 Hz) |
-| X-ray | Finding present, binary | torchvision EfficientNet-B3 with a 2-way head; optional ImageNet initialisation (`XRAY_PRETRAINED=true`) | Greyscale image replicated to three channels |
+| ECG | Beat class N / S / V / F, 4 classes | CNN-BiLSTM+RR: three 1-D conv blocks (32, 64, 64) → BiLSTM (64 per direction) → mean pool; the three RR inputs join the pooled output → linear (131 inputs) | 187-sample beat window (125 Hz) and three RR inputs: pre-RR, post-RR and local average RR, each divided by the record's average RR and clipped to 0.2-4.0 (1.0, a regular rhythm, when a source has no RR intervals) |
+| X-ray (experimental) | Finding present, binary | torchvision EfficientNet-B3 with a 2-way head; optional ImageNet initialisation (`XRAY_PRETRAINED=true`). Before the fix, from random initialisation it predicted one class for its first 4-12 rounds ([experiments/results/xray_collapse](../experiments/results/xray_collapse/README.md)). Each hospital now refreshes the BatchNorm statistics on its own training images before scoring and predicting; on simulated images it then tells the classes apart from round 3-6 ([experiments/results/xray_compare](../experiments/results/xray_compare/README.md)) | Greyscale image replicated to three channels |
 
 EHR features are standardised with fixed reference means and spreads (`ml/ehr/features.py`) instead of
 statistics computed from data, so every hospital preprocesses identically without anyone pooling
@@ -179,7 +179,8 @@ weights them by records explained. No record leaves a hospital.
 the drop in the predicted class's log-odds is recorded for each position.
 
 **X-ray.** Grad-CAM on the last convolutional block when the PyTorch EfficientNet-B3 is active; occlusion
-sensitivity otherwise, labelled as such.
+sensitivity otherwise, labelled as such. An empty map (no region raised the score) is not drawn: the hospital
+agent says "<prediction> predicted, no heat map" instead.
 
 Individual explanations in the UI use a small set of **synthetic reference cases** held by the coordinator,
 generated separately from every hospital partition and never used for training or evaluation. In a
@@ -196,7 +197,53 @@ produced (untrained model, unsupported scope), the API says so with a reason ins
 guarantee: model updates can leak information about training data (membership inference, gradient
 inversion).
 
-**Differential privacy (prototype).** Chosen per round. At the hospital, before the update leaves:
+**Differential privacy: DP-SGD with an RDP accountant.** Chosen per round (Start a new round), and applied at
+every hospital in that round as record-level DP-SGD (Abadi et al., "Deep Learning with Differential Privacy",
+2016) inside local training (`ml/privacy/dp_sgd.py`). At every optimiser step:
+
+1. the batch is drawn by Poisson sampling: each training record is included with probability q = batch size / n;
+2. each record's gradient is computed separately and clipped to L2 norm `clip_norm` (C);
+3. the clipped gradients are summed and Gaussian noise N(0, (`noise_multiplier` · C)²) is added to every
+   coordinate;
+4. the noisy sum is divided by q·n and given to Adam (post-processing).
+
+Each hospital keeps its own **RDP accountant** (`ml/privacy/accountant.py`) in its own folder
+(`<data folder>/privacy/<modality>.json`), per modality, across rounds and restarts:
+
+- one step is the sampled Gaussian mechanism; its RDP at the integer orders 2-256 is computed exactly
+  (Mironov, Talwar and Zhang, 2019); a round costs epochs · ⌈n / batch size⌉ steps; RDP adds up across steps
+  and rounds;
+- (ε, δ) is the best order of the conversion of Balle et al. (2020, Theorem 21), for the round's δ (default 10⁻⁵);
+- the protected unit is **one patient record** of that hospital (add/remove adjacency);
+- before training, the hospital computes the ε it would have after the round. If that exceeds `max_epsilon`
+  (default 10; a hospital may set a lower cap of its own), it declines the round, with the reason, and
+  nothing is trained or sent;
+- after training it reports (ε spent, δ, the settings) with its update, and the same with its data summary when
+  it joins a round or sends a heartbeat; the coordinator shows them per hospital (`GET /api/privacy/budget`, the
+  round page and the hospital page). Both also carry the accountant's RDP at each order 2-256, which depends
+  only on the noise multiplier, sampling rate and number of steps of each round, never on a record;
+- **before inviting anyone**, the coordinator does the hospital's own calculation from that reported state
+  (`backend/app/federated/privacy_budget.py`, with the same accountant code): a hospital whose ε after this
+  round would exceed the cap is not invited. The round page lists it with its spent and projected ε, and the
+  audit log records `HOSPITAL_NOT_INVITED_PRIVACY_BUDGET`. If too few hospitals remain for the round's minimum
+  (or for secure aggregation), the round is refused before it starts (`FL_ROUND_REFUSED_PRIVACY_BUDGET`), so
+  no hospital spends budget on a round that could not finish. Where the coordinator lacks a hospital's RDP
+  (an older agent), it leaves the hospital out only if its reported ε has already reached the cap, and the
+  hospital's own check decides the rest.
+
+What the bound does not cover: batch-normalisation layers are frozen during DP-SGD (their statistics are not
+taken from the records); class weighting and the TabNet sparsity term are switched off under DP-SGD, because
+they depend on the data outside the clipping. The bound only covers rounds run with DP-SGD.
+
+Measured on the simulated demo hospitals (EHR, numpy model, σ = 1.1, C = 1, batch 32, one local epoch): the
+first round costs the smallest hospital about ε ≈ 4.7 (δ = 10⁻⁵), and three rounds bring the pooled
+validation loss from 0.476 (starting model) to 0.448, against about 0.442 after one round without DP. With
+two local epochs, the smallest hospitals reach the default cap of 10 during the third round; from then on they
+are not invited to DP-SGD rounds of that modality. The noise costs accuracy, and small hospitals spend their budget fastest.
+
+**Update-level differential privacy (experiments, and rounds before DP-SGD).** The earlier mechanism, still
+used by the research experiments (including adaptive clipping, experiment 3c) and recorded for older rounds
+(`mechanism: "update"`). At the hospital, before the update leaves:
 
 1. the update Δ = W_local − W_global is scaled so that ‖Δ‖₂ ≤ `clip_norm`;
 2. Gaussian noise N(0, (`noise_multiplier` · `clip_norm`)²) is added to every coordinate.
@@ -234,9 +281,9 @@ while here, as for the fixed clip, each hospital noises its own bit and update b
 hospitals the bit average is therefore noisy, and the clip norm moves slowly: when every update is clipped
 it grows on average by a factor exp(η γ) per round (about 1.105 for η = 0.2, γ = 0.5).
 
-This is an unaudited prototype. With four hospitals, noise large enough to give a small ε destroys model
-quality, and noise small enough to preserve quality gives an ε in the hundreds or thousands - the UI shows
-whichever it is. It is not patient-level DP (that would need DP-SGD inside local training).
+The update-level mechanism protects a hospital's whole update, not a patient: that is why live rounds now use
+DP-SGD. Adaptive clipping applies to the update-level mechanism only, and the coordinator refuses it for
+DP-SGD rounds.
 
 **Not implemented:** secure aggregation (the coordinator sees each hospital's update), encryption of
 updates at rest, protection against a malicious coordinator or malicious hospitals (no robust
@@ -261,6 +308,22 @@ scores of 0.51 and 0.50, just above the threshold then in use (scikit-learn's "a
 raised to 0.6 after observing these borderline flags on honest updates**, so it was chosen after seeing data,
 not fixed in advance. The page still shows each update's raw score. Honest updates can still be flagged. It is a
 prompt for a person to look, not a defence against poisoning (there is still no robust aggregation).
+
+**How often honest updates are flagged** (measured on 25 December 2026; `experiments/results/screening_honest/`,
+`scripts/screening_false_flags.py`). The run used 15 honest rounds per model on the four simulated hospitals,
+seeds 0 and 1, and threshold 0.6. Every flag is therefore a false alarm.
+
+| Model | Honest updates flagged |
+| --- | --- |
+| EHR | 3 of 80 |
+| ECG | 4 of 80 |
+| X-ray | 10 of 80 |
+| Diabetes | 16 of 80 |
+| All | 33 of 320 (10%) |
+
+- 29 of the 80 scored rounds flagged at least one honest hospital.
+- Honest scores reached 0.71. In the final check, an update scaled ×25 scored 0.78, so the margin is small.
+- The threshold and the advisory-only rule are unchanged.
 
 **Validation checks** (Settings page) inspect the running system: no patient-identifier-like columns in
 the central schema; coordinator storage separate from hospital data and free of raw-data file types; every

@@ -37,6 +37,7 @@ import shutil
 import sys
 import time
 from collections import defaultdict
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
@@ -62,6 +63,7 @@ from app.federated.validation import UpdateRejected, validate_update  # noqa: E4
 from ml import __version__  # noqa: E402
 from ml.common.datasets import load_local_dataset, save_local_dataset  # noqa: E402
 from ml.common.real_data import DEFAULT_HOSPITALS, partition_groups, split_train_val  # noqa: E402
+from ml.common.tabular import is_tabular  # noqa: E402
 from ml.common.types import ArrayDataset, EvalResult, TrainConfig  # noqa: E402
 from ml.common.weights import weights_from_bytes, weights_to_bytes  # noqa: E402
 from ml.ecg.preprocess import ECG_BEAT_LENGTH  # noqa: E402
@@ -77,7 +79,12 @@ WORK_DIR = ROOT / "experiments" / ".work"
 MAX_UPDATE_BYTES = 256 * 1024 * 1024
 METHODS = ("local", "fedavg", "centralised")
 #: Short, column-safe class labels per modality, in task order.
-CLASS_SHORT = {"ecg": ("N", "S", "V", "F"), "ehr": ("neg", "pos"), "xray": ("no_finding", "finding")}
+CLASS_SHORT = {
+    "ecg": ("N", "S", "V", "F"),
+    "ehr": ("neg", "pos"),
+    "xray": ("no_finding", "finding"),
+    "diabetes": ("neg", "pos"),
+}
 #: Hospitals with fewer training records than this cannot train (batch norm needs 2) and sit the run out.
 MIN_TRAIN_RECORDS = 8
 
@@ -131,6 +138,13 @@ def _alpha(value) -> Optional[float]:
     return None if math.isinf(value) else value
 
 
+#: Experiments with their own entry point. Given to this harness, they would silently run its defaults instead.
+OWN_ENTRY_POINTS = {
+    "pima_ehr_baselines": "python -m experiments.pima",
+    "surveillance_forecasting": "python -m experiments.forecasting experiments/configs/surveillance_forecasting.yaml",
+}
+
+
 def load_config(path: Path) -> dict:
     text = Path(path).read_text(encoding="utf-8")
     if Path(path).suffix.lower() in (".yaml", ".yml"):
@@ -139,6 +153,12 @@ def load_config(path: Path) -> dict:
         raw = yaml.safe_load(text)
     else:
         raw = json.loads(text)
+    dataset = raw.get("dataset") if isinstance(raw, dict) else None
+    if not isinstance(dataset, dict) or not dataset.get("modality"):
+        entry = OWN_ENTRY_POINTS.get(Path(path).stem, "its own entry point")
+        raise ValueError(
+            f"{Path(path).name} is not a federated-learning experiment (it has no dataset.modality). Run it with {entry}."
+        )
     config = deep_merge(DEFAULTS, raw)
     config.setdefault("name", Path(path).stem)
     config["dataset"]["csv"] = [os.path.expandvars(str(p)) for p in config["dataset"].get("csv") or []]
@@ -172,8 +192,9 @@ class Partition:
     missingness: Optional[dict] = None
 
     def load(self, hospital_id: str, split: str) -> ArrayDataset:
-        """What the hospital node trains / evaluates on: for EHR, gaps filled from its own training split."""
-        if self.modality != "ehr":
+        """What the hospital node trains / evaluates on: for a tabular modality (EHR, diabetes), gaps filled from its
+        own training split."""
+        if not is_tabular(self.modality):
             return load_local_dataset(self.root / hospital_id, self.modality, split)
         train, val, _ = load_training_splits(
             self.root / hospital_id, self.modality, MissingnessConfig.from_dict(self.missingness)
@@ -536,8 +557,19 @@ def run_fedavg(config: dict, partition: Partition, seed: int) -> List[dict]:
             else bool(u["dp_report"].get("clip_norm") and nodes[h].last_update_norm > u["dp_report"]["clip_norm"])
             for h, u in transport.updates.items()
         ]
-        accounting = account_rounds(dp_reports[accepted[0].hospital_id], dp.delta)
-        epsilon = accounting["epsilon_over_dp_rounds"]
+        spent = {}
+        if dp.enabled and dp.mechanism == "dp-sgd":
+            # Record-level DP-SGD: each hospital's own RDP accountant, as it reports it after the round. The one
+            # with the fewest records spends fastest; "epsilon" is the largest, the others are kept per hospital.
+            spent = {
+                u.hospital_id: float(transport.updates[u.hospital_id]["dp_report"]["epsilon_spent"]) for u in accepted
+            }
+            epsilon = max(spent.values())
+            # Per-record clipping happens inside training; the update-level norm and clipped flag do not apply.
+            clipped = []
+        else:
+            accounting = account_rounds(dp_reports[accepted[0].hospital_id], dp.delta)
+            epsilon = accounting["epsilon_over_dp_rounds"]
         row = pooled_row(list(transport.evaluations.values()), modality)
         row.update(
             round=round_number,
@@ -551,6 +583,7 @@ def run_fedavg(config: dict, partition: Partition, seed: int) -> List[dict]:
             estimated_share_unclipped=clip_step["estimated_share_unclipped"] if clip_step else None,
             rejected=len(rejected),
             seconds=time.perf_counter() - started,
+            **{f"epsilon_{hospital_id}": value for hospital_id, value in sorted(spent.items())},
         )
         rows.append(row)
     return rows
@@ -606,17 +639,42 @@ def run_centralised(config: dict, partition: Partition, seed: int) -> List[dict]
 RUNNERS = {"local": run_local, "fedavg": run_fedavg, "centralised": run_centralised}
 
 
-def run_method(method: str, settings: dict, partition: Partition, seed: int) -> List[dict]:
-    """Run one method, with the model named in ``settings["model"]`` if it is not the platform's default."""
-    architecture = (settings.get("model") or {}).get("architecture")
-    if not architecture:
-        return RUNNERS[method](settings, partition, seed)
-    if architecture != "CNN-BiLSTM+RR" or partition.modality != "ecg":
-        raise ValueError(f"Unknown experiment model '{architecture}' for {partition.modality}")
-    from ml.ecg.cnn_bilstm import CNNBiLSTMRRAdapter
+@contextmanager
+def rr_inputs(dataset: dict):
+    """RR-interval inputs as the experiment was run: clipped to the platform's range unless ``rr_clip`` is false.
 
-    with adapter_override("ecg", CNNBiLSTMRRAdapter()):
-        return RUNNERS[method](settings, partition, seed)
+    The platform clips RR inputs to ``ml.ecg.preprocess.RR_RANGE`` (0.2-4.0 times the record's average). 1f was
+    run before that clip existed, on the raw values (49 of the 100,666 MIT-BIH beats lie above 4.0), and its
+    config says so, so that it still reproduces.
+    """
+    from ml.ecg import preprocess
+
+    saved = preprocess.RR_RANGE
+    if dataset.get("rr_clip", True) is False:
+        preprocess.RR_RANGE = (-math.inf, math.inf)
+    try:
+        yield
+    finally:
+        preprocess.RR_RANGE = saved
+
+
+def run_method(method: str, settings: dict, partition: Partition, seed: int) -> List[dict]:
+    """Run one method, with the model named in ``settings["model"]`` if it is not the platform's default.
+
+    The ECG experiments other than 1f were run with the plain CNN-BiLSTM, the platform's ECG model until it
+    became CNN-BiLSTM+RR; their configs name it so that they still train the model they report.
+    """
+    architecture = (settings.get("model") or {}).get("architecture")
+    with rr_inputs(settings.get("dataset") or {}):
+        if not architecture:
+            return RUNNERS[method](settings, partition, seed)
+        from ml.ecg.cnn_bilstm import CNNBiLSTMAdapter, CNNBiLSTMRRAdapter
+
+        adapters = {"CNN-BiLSTM": CNNBiLSTMAdapter, "CNN-BiLSTM+RR": CNNBiLSTMRRAdapter}
+        if architecture not in adapters or partition.modality != "ecg":
+            raise ValueError(f"Unknown experiment model '{architecture}' for {partition.modality}")
+        with adapter_override("ecg", adapters[architecture]()):
+            return RUNNERS[method](settings, partition, seed)
 
 
 # ===================================================================== driver

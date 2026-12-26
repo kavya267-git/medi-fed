@@ -118,6 +118,8 @@ TABLES: Dict[str, List[Column]] = {
         ("joined_at", "timestamp", ""),
         ("update_received_at", "timestamp", ""),
         ("evaluated_at", "timestamp", ""),
+        # Secure aggregation: this hospital's X25519 public key for the round (never a private key).
+        ("secagg_public_key", "text", ""),
     ],
     "model_registry": [
         ("id", "text", "PRIMARY KEY"),
@@ -230,6 +232,14 @@ TABLES: Dict[str, List[Column]] = {
         ("occupancy_percent", "real", "NOT NULL"),
         ("entered_by", "text", "NOT NULL"),
         ("entered_at", "timestamp", "NOT NULL"),
+    ],
+    # Vaccine planning parameters (one row, id "current"); absent = the labelled defaults. Set by an administrator.
+    "vaccine_settings": [
+        ("id", "text", "PRIMARY KEY"),
+        ("settings", "json", "NOT NULL"),
+        ("is_default", "boolean", "NOT NULL"),
+        ("updated_by", "text", "NOT NULL"),
+        ("updated_at", "timestamp", "NOT NULL"),
     ],
     # Per disease: share of cases admitted, ICU share of admissions, average stay. Set by an administrator.
     "disease_assumptions": [

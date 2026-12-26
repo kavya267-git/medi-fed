@@ -262,6 +262,16 @@ describe('roles', () => {
     expect(screen.queryByRole('button', { name: /Start new round/ })).not.toBeInTheDocument()
   })
 
+  it('does not tell a role that may not see rounds that it can follow them', async () => {
+    signedInAs({ ...viewerUser, role: 'health_officer' })
+    api.rounds.mockRejectedValue(
+      new ApiError('forbidden', 'Your role (health_officer) does not allow this action.', 403),
+    )
+    open('/federated')
+    expect(await screen.findByText('You do not have access to this')).toBeInTheDocument()
+    expect(screen.queryByText('Your role can follow rounds but not start them.')).not.toBeInTheDocument()
+  })
+
   it("lets an administrator change another user's role, but not their own or a locked one", async () => {
     signedInAs(adminUser)
     api.privacy.mockRejectedValue(new ApiError('unavailable', 'not needed here'))

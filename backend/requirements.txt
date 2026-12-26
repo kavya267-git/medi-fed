@@ -1,26 +1,33 @@
+# Exact versions: the ones the reported results were produced with (Python 3.13.2, Windows 11, CPU).
+# experiments/environment.txt lists every installed package of that environment.
+# CPU-only PyTorch (much smaller download):
+#   pip install -r backend/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+
 # API
-fastapi>=0.111
-uvicorn[standard]>=0.30
-pydantic>=2.6
-python-dotenv>=1.0
-python-multipart>=0.0.9
-requests>=2.31
-PyJWT>=2.8
+fastapi==0.162.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.2
+python-dotenv==1.2.4
+python-multipart==0.0.33
+requests==2.34.2
+# Secure aggregation (analytics/privacy/secure_aggregation.py).
+cryptography==50.0.2
+PyJWT==2.15.1
 
 # Database: SQLite is built in. This driver is needed for Supabase / PostgreSQL.
-psycopg[binary]>=3.1
+psycopg[binary]==3.3.6
 
 # Numerics and analytics
-numpy>=1.26
-pandas>=2.2
-scipy>=1.11
-scikit-learn>=1.4
-Pillow>=10.2
+numpy==2.5.4
+pandas==3.1.0
+scipy==1.18.1
+scikit-learn==1.9.1
+Pillow==13.0.0
 
 # PDF export of the situation report (fonts bundled in app/assets/fonts).
-fpdf2>=2.7
+fpdf2==2.9.0
 
 # Models: TabNet, CNN-BiLSTM and EfficientNet-B3 run on PyTorch.
 # Without these two packages the app still runs, using labelled NumPy stand-in models.
-torch>=2.2
-torchvision>=0.17
+torch==2.15.0
+torchvision==0.29.2

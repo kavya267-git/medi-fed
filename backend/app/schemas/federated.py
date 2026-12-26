@@ -27,6 +27,8 @@ class DifferentialPrivacyConfig(BaseModel):
     target_quantile: float = Field(default=0.5, gt=0, lt=1)
     clip_learning_rate: float = Field(default=0.2, gt=0, le=5)
     quantile_budget_share: float = Field(default=0.1, gt=0, lt=1)
+    #: DP-SGD: each hospital refuses a round that would take its spending on this modality past this epsilon.
+    max_epsilon: float = Field(default=10.0, gt=0, le=1000)
 
 
 class StartRoundRequest(BaseModel):
@@ -45,6 +47,13 @@ class StartRoundRequest(BaseModel):
         description=(
             "EHR only. Share of feature values each hospital blanks completely at random before training, to "
             "exercise KNN imputation (fitted on its own training split). 0 = off."
+        ),
+    )
+    secure_aggregation: bool = Field(
+        default=False,
+        description=(
+            "Hospitals mask their updates so the coordinator sees only the sum. Every selected hospital must "
+            "submit (at least 3), and per-update screening is not possible."
         ),
     )
     deadline_seconds: int = Field(
@@ -124,6 +133,11 @@ class ParticipateRequest(BaseModel):
     data_summary: Optional[Dict[str, Any]] = None
 
 
+class SecaggKeyRequest(BaseModel):
+    hospital_id: str = Field(min_length=1, max_length=64)
+    public_key: str = Field(min_length=40, max_length=64, description="Base64 X25519 public key (32 bytes)")
+
+
 class NodeRoundInfo(OpenModel):
     round_id: str
     modality: Modality
@@ -131,6 +145,7 @@ class NodeRoundInfo(OpenModel):
     training: Dict[str, Any]
     differential_privacy: Dict[str, Any]
     model: Dict[str, Any]
+    secure_aggregation: Dict[str, Any] = {}
     #: The registered version of the round's aggregated model, once the round has completed.
     result_model_version: Optional[int] = None
 
@@ -147,7 +162,8 @@ class UpdateAccepted(BaseModel):
     hospital_id: str
     status: str
     weights_sha256: str
-    update_norm: float
+    #: None under secure aggregation: the coordinator cannot see the update, so cannot measure it.
+    update_norm: Optional[float] = None
 
 
 class EvaluationRequest(BaseModel):

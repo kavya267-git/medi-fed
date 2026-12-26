@@ -102,7 +102,7 @@ the dataset description. Weight files are kept for the newest `MODEL_KEEP_VERSIO
 Every model has an **architecture signature**: a hash of its tensor names, shapes and numeric kinds, plus
 `<backend>:<architecture>`. An update is aggregated only if its recomputed signature equals the round's
 model signature, and `federated_average` independently refuses tensors that do not line up. That is what
-keeps TabNet, CNN-BiLSTM and EfficientNet-B3 (and the NumPy stand-ins) from ever being mixed.
+keeps TabNet, CNN-BiLSTM+RR and EfficientNet-B3 (and the NumPy stand-ins) from ever being mixed.
 
 If the architecture for a modality changes (for example PyTorch is installed after the demo first ran with
 stand-ins), the registry starts a fresh untrained version rather than loading incompatible weights.
@@ -113,7 +113,7 @@ stand-ins), the registry starts a fresh untrained version rather than loading in
 
 | `ML_BACKEND` | EHR | ECG | X-ray |
 | --- | --- | --- | --- |
-| `pytorch` (or `auto` with PyTorch installed) | TabNet | CNN-BiLSTM | EfficientNet-B3 |
+| `pytorch` (or `auto` with PyTorch installed) | TabNet | CNN-BiLSTM+RR | EfficientNet-B3 |
 | `numpy-reference` (or `auto` without PyTorch) | NumPy MLP | NumPy MLP | NumPy MLP |
 
 The stand-ins exist so the whole workflow runs on a machine without PyTorch. They are real models trained

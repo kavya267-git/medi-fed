@@ -44,3 +44,5 @@ variants:
   - {label: "sigma=0.03, adaptive, eta=0.5", dp: {enabled: true, clip_norm: 1.0, noise_multiplier: 0.03, adaptive_clipping: true, target_quantile: 0.5, clip_learning_rate: 0.5, quantile_budget_share: 0.1}}
   - {label: "sigma=0.1, adaptive, eta=0.5", dp: {enabled: true, clip_norm: 1.0, noise_multiplier: 0.1, adaptive_clipping: true, target_quantile: 0.5, clip_learning_rate: 0.5, quantile_budget_share: 0.1}}
   - {label: "sigma=1.0, adaptive, eta=0.5", dp: {enabled: true, clip_norm: 1.0, noise_multiplier: 1.0, adaptive_clipping: true, target_quantile: 0.5, clip_learning_rate: 0.5, quantile_budget_share: 0.1}}
+# Run with the plain CNN-BiLSTM (the platform's ECG model then; it is CNN-BiLSTM+RR now).
+model: {architecture: "CNN-BiLSTM"}

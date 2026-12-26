@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Python 3.10 or newer
+- Python 3.12 or newer; 3.13 recommended (the reported results were produced on 3.13.2)
 - Node.js 20.19+ or 22.12+ (required by Vite 8)
 - About 3 GB of disk for PyTorch (optional - see below)
 
@@ -11,7 +11,8 @@
 ```bash
 python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+pip install -r backend/requirements-optional.txt
 cp backend/.env.example backend/.env
 python run.py
 ```
@@ -21,22 +22,27 @@ mode it creates a SQLite database in `backend/var/`, generates the simulated hos
 `data/hospitals/`, initialises version 0 of each model in `ml/checkpoints/` and loads simulated
 surveillance data.
 
-**CPU-only PyTorch** is enough and much smaller:
-`pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu`, then install the rest of
-`backend/requirements.txt`.
+**Pinned versions.** `backend/requirements*.txt` pin every direct dependency to the version the reported
+results were produced with; `experiments/environment.txt` records the whole environment. The
+`--extra-index-url` above fetches the CPU-only PyTorch build, which is enough and much smaller.
 
 **Without PyTorch** the server still runs. Leave `ML_BACKEND=auto` and the NumPy stand-in models are used
 and labelled on every screen. Set `ML_BACKEND=pytorch` if you would rather the server refuse to train than
 fall back.
 
-Optional packages (`backend/requirements-optional.txt`): `shapely` and `geopandas` for real region
-boundaries, `statsmodels` for an extra ARIMA candidate, `shap` for the library's KernelExplainer.
+Optional packages (`backend/requirements-optional.txt`):
+
+- `statsmodels` and `prophet` (with `cmdstanpy`): the ensemble forecast behind the situation report and
+  vaccine planning needs both. Without them the app still runs, but that forecast is shown as not available.
+  They also add ARIMA and Prophet candidates to the Forecasting page;
+- `shapely` and `geopandas` for real region boundaries;
+- `shap` for the library's KernelExplainer.
 
 ## 2. Frontend
 
 ```bash
 cd frontend
-npm install
+npm install --legacy-peer-deps   # plain npm install trips an npm 10 bug
 cp .env.example .env
 npm run dev          # http://localhost:5173
 ```
@@ -47,7 +53,8 @@ npm run dev          # http://localhost:5173
 ## 3. Sign in (demo)
 
 With Supabase not configured, three demo accounts are available. The password is `DEMO_PASSWORD` from
-`backend/.env` (default `demo-password`).
+`backend/.env` (default `demo-password`). The API refuses to start with the default (or an empty) password when
+`PUBLIC_API_URL` or `API_BASE_URL` is a public https address, so a published coordinator never has it.
 
 | Email | Role |
 | --- | --- |

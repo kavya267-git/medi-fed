@@ -1,0 +1,20 @@
+title: "1f, with RR inputs clipped as in the app: ECG, PhysioNet MIT-BIH Arrhythmia Database (DS1 / DS2)"
+description: >
+  Added in the final check (December 2026), after 1f had been reported. Since 37a878d the app clips each RR
+  input to 0.2-4.0 times the record's average RR (ml/ecg/preprocess.py, RR_RANGE); 1f was run before that,
+  on the raw values. In MIT-BIH, 49 of the 100,666 beats (records 201, 207, 208 and 232) have an RR input
+  above 4.0, up to 103, and none is below 0.2. This run is identical to 1f (the same records, hospitals,
+  seeds 0-2, rounds, model CNN-BiLSTM+RR, training order and evaluation) except that the RR inputs are
+  clipped. 1f stays as reported and is not replaced; this run is the setting that matches the app.
+dataset:
+  modality: ecg
+  source: mitdb
+  mitdb_dir: data/raw/mitdb
+  rr_features: true
+  rr_clip: true
+model: {architecture: "CNN-BiLSTM+RR"}
+partition: {scheme: records}
+training: {rounds: 20}
+target_f1: 0.8
+round_id_name: mitdb_patientwise_baselines
+paired_with: mitdb_patientwise_baselines

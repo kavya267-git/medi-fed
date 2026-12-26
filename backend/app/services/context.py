@@ -18,6 +18,7 @@ from app.analytics.forecast_service import ForecastService
 from app.analytics.planning_service import PlanningService
 from app.analytics.situation_service import SituationService
 from app.analytics.surveillance_service import SurveillanceService
+from app.analytics.vaccine_service import VaccineService
 from app.config import Settings
 from app.database import Database
 from app.federated.coordinator import Coordinator
@@ -30,10 +31,10 @@ from app.services.model_registry import ModelRegistry
 from app.services.privacy_service import PrivacyService
 from app.services.registration_service import RegistrationService
 from app.utils.errors import UnavailableError
-from ml.common.datasets import local_data_summary
 from ml.common.types import MODALITIES
 from ml.registry import TARGET_ARCHITECTURES, configured_backend, get_adapter, torch_available
 from ml.simulation.hospitals import SIMULATED_HOSPITALS, generate_hospital_data
+from ml.training.hospital_node import HospitalNode
 
 logger = logging.getLogger("fl.bootstrap")
 
@@ -56,6 +57,7 @@ class AppContext:
     alerts: Optional[AlertService] = None
     situation: Optional[SituationService] = None
     planning: Optional[PlanningService] = None
+    vaccine: Optional[VaccineService] = None
     deadlines: Optional[DeadlineWatcher] = None
     registrations: Optional[RegistrationService] = None
 
@@ -156,6 +158,7 @@ def build_context(settings: Settings) -> AppContext:
             db, audit, surveillance, ensemble, settings.demo_hospital_regions if settings.demo_mode else None
         ),
         registrations=RegistrationService(db, audit, auth, hospitals),
+        vaccine=VaccineService(db, audit, surveillance, ensemble),
     )
 
 
@@ -175,7 +178,8 @@ def bootstrap(ctx: AppContext) -> None:
                 generate_hospital_data(
                     settings.hospital_data_root, hospital, seed=settings.seed, scale=settings.simulation_scale
                 )
-            summary = local_data_summary(hospital_dir)
+            # What this hospital's node sends when it joins a round: counts, and the privacy it has spent.
+            summary = HospitalNode(hospital.hospital_id, hospital_dir, None).data_summary()
             modalities = sorted(summary) if summary else []
             simulated = all(entry["simulated"] for entry in summary.values()) if summary else settings.demo_mode
         else:

@@ -19,6 +19,7 @@ from app.federated import coordinator as rounds
 from app.federated.coordinator import Coordinator
 from app.services.hospital_service import HospitalService
 from app.utils.errors import ServiceError
+from ml.privacy.dp_sgd import PrivacyBudgetExhausted
 from ml.training.hospital_node import HospitalNode
 
 logger = logging.getLogger("fl.nodes")
@@ -61,6 +62,12 @@ class LocalTransport:
 
     def report_failure(self, round_id: str, hospital_id: str, stage: str, message: str) -> None:
         self.coordinator.report_failure(round_id, hospital_id, stage, message)
+
+    def register_secagg_key(self, round_id: str, hospital_id: str, public_key: str) -> dict:
+        return self.coordinator.register_secagg_key(round_id, hospital_id, public_key)
+
+    def secagg_keys(self, round_id: str, hospital_id: str) -> dict:
+        return self.coordinator.secagg_keys(round_id, hospital_id)
 
 
 class InProcessNodes:
@@ -106,6 +113,8 @@ class InProcessNodes:
                     return
                 try:
                     nodes[hospital_id].train_and_submit(round_id, info)
+                except PrivacyBudgetExhausted as exc:
+                    self._report(round_id, hospital_id, "declined", exc)
                 except ServiceError as exc:
                     # The coordinator already recorded a rejected update; anything
                     # else (e.g. the round moved on) is reported as a node failure.

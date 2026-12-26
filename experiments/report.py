@@ -27,6 +27,7 @@ CLASS_LABEL = {
     "ecg": {"N": "N", "S": "S", "V": "V", "F": "F"},
     "ehr": {"neg": "no adverse outcome", "pos": "adverse outcome"},
     "xray": {"no_finding": "no finding", "finding": "finding"},
+    "diabetes": {"neg": "no diabetes", "pos": "diabetes"},
 }
 COLORS = {"local": "#b0751a", "fedavg": "#0f6e64", "centralised": "#5b5f97"}
 #: Per-experiment method labels. A label only; no number changes.
@@ -133,7 +134,7 @@ def variant_order(config: dict) -> List[str]:
 # ---------------------------------------------------------------- metrics
 def metric_columns(modality: str) -> List[tuple]:
     columns = [("macro_f1", "Macro-F1"), ("accuracy", "Accuracy")]
-    if modality == "ehr" or modality == "xray":
+    if modality in ("ehr", "xray", "diabetes"):
         columns.append(("f1_pos", "F1 (positive)"))
     columns += [(f"recall_{c}", f"Recall {CLASS_LABEL[modality][c]}") for c in CLASS_SHORT[modality]]
     return columns
@@ -268,6 +269,14 @@ def write_summary(name: str, rows: List[dict]) -> Path:
 
 
 # ------------------------------------------------------------------ section
+#: Under every X-ray section: the harness scores the X-ray model with the BatchNorm statistics saved in the weights.
+XRAY_BEFORE_THE_FIX = (
+    "**Before the fix.** Scored with the BatchNorm statistics saved in the weights, as the platform did before each "
+    "hospital refreshed them on its own training images (`results/xray_compare/`: held-out macro-F1 after 8 rounds "
+    "0.582 ± 0.060 saved, 0.990 ± 0.006 refreshed, simulated images). The harness still scores this way."
+)
+
+
 def section(name: str) -> str:
     global _SINGLE_SEED
     rows = read_rounds(name)
@@ -292,6 +301,8 @@ def _section(name: str, rows: List[dict]) -> str:
     lines = [f"### {settings.get('title', name)}", ""]
     if settings.get("description"):
         lines += [settings["description"].strip(), ""]
+    if modality == "xray":
+        lines += [XRAY_BEFORE_THE_FIX, ""]
     lines += [
         f"*Config:* `experiments/configs/{settings.get('config_file', name)}`. "
         f"Data: {settings['dataset']['source']} {modality.upper()}"
@@ -382,7 +393,9 @@ def _section(name: str, rows: List[dict]) -> str:
     if settings.get("paired_with"):
         lines += paired_lines(name, final, settings["paired_with"], variants, held_out)
 
-    if any(m == "fedavg" for (_, m) in final):
+    if any(((v.get("dp") or {}).get("mechanism") == "dp-sgd") for v in settings.get("variants", [])):
+        lines += dp_sgd_lines(rows, variants)
+    elif any(m == "fedavg" for (_, m) in final):
         if any(r.get("epsilon") is not None and not math.isinf(r["epsilon"]) for rs in final.values() for r in rs):
             body = []
             for variant in variants:
@@ -468,6 +481,54 @@ def _section(name: str, rows: List[dict]) -> str:
         lines += [f"![Final macro-F1]({figure_bars(name, rows, config)})", ""]
     # No wall-clock times here: runs shared the CPU with other experiments. See the timing table instead.
     return "\n".join(lines)
+
+
+DP_SGD_ROUNDS = (1, 2, 3, 5, 10, 15, 20, 25, 30)
+DEFAULT_BUDGET = 10.0  # the platform's max_epsilon
+
+
+def dp_sgd_lines(rows: List[dict], variants: List[str]) -> List[str]:
+    """DP-SGD runs: accuracy, macro-F1 and epsilon per round (mean ± SD over seeds), and the round from which each
+    hospital would no longer be invited under the platform's default budget."""
+    by_round: Dict[tuple, List[dict]] = defaultdict(list)
+    for r in rows:
+        if r["method"] == "fedavg":
+            by_round[(r["variant"], int(float(r["round"])))].append(r)
+    last = max((n for _, n in by_round), default=0)
+    shown = [n for n in DP_SGD_ROUNDS if n <= last] + ([last] if last and last not in DP_SGD_ROUNDS else [])
+    private = [v for v in variants if any(not math.isinf(float(r["epsilon"])) for r in by_round.get((v, 1), []))]
+    header = ["Round"] + [f"{v}: {m}" for v in variants for m in ("accuracy", "macro-F1")]
+    header += [f"{v}: ε" for v in private]
+    body = []
+    for n in shown:
+        line = [str(n)]
+        for v in variants:
+            rs = by_round.get((v, n), [])
+            line += [fmt([r["accuracy"] for r in rs]), fmt([r["macro_f1"] for r in rs])]
+        line += [fmt([float(r["epsilon"]) for r in by_round.get((v, n), [])], 2) for v in private]
+        body.append(line)
+    lines = [
+        "Per round (pooled held-out records of the four hospitals). ε: each hospital's own RDP accountant under "
+        "DP-SGD (δ = 1e-5), the largest of the four:",
+        "",
+        table(header, body),
+        "",
+    ]
+    for v in private:
+        stops = {}
+        for (variant, n), rs in sorted(by_round.items(), key=lambda item: item[0][1]):
+            if variant != v:
+                continue
+            for column in sorted(k for k in rs[0] if k.startswith("epsilon_hospital")):
+                if column not in stops and any(float(r[column]) > DEFAULT_BUDGET for r in rs):
+                    stops[column] = n
+        if stops:
+            text = ", ".join(f"{c.removeprefix('epsilon_')} from round {n}" for c, n in sorted(stops.items()))
+            lines += [f"{v}: with the platform's default budget (ε ≤ {DEFAULT_BUDGET:g}) a hospital is not invited to "
+                      f"a round that would take it past the budget: {text} (first round past it, in any seed).", ""]
+        else:
+            lines += [f"{v}: no hospital passes the platform's default budget (ε ≤ {DEFAULT_BUDGET:g}) in these rounds.", ""]
+    return lines
 
 
 def paired_lines(name: str, final: Dict[tuple, List[dict]], other: str, variants: List[str], held_out: str) -> List[str]:

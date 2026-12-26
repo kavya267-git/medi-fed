@@ -36,7 +36,9 @@ def not_run_section(name: str) -> str:
     path = ROOT / "experiments" / "configs" / f"{name}.yaml"
     if not path.exists():
         return f"### {name}\n\nNot run yet.\n"
-    config = load_config(path)
+    import yaml
+
+    config = yaml.safe_load(path.read_text(encoding="utf-8")) or {}  # only the title and description are needed
     return (
         f"### {config.get('title', name)}\n\n{config.get('description', '').strip()}\n\n"
         f"*Config:* `experiments/configs/{path.name}`, fixed before any run. **Not run yet.**\n"

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import secrets
 from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
@@ -62,6 +64,23 @@ def _pairs(name: str) -> Dict[str, str]:
             raise ValueError(f"{name} entries must look like key:value, got '{item}'")
         pairs[key.strip()] = value.strip()
     return pairs
+
+
+def _is_public_https(url: str) -> bool:
+    """True for an https:// address other people can reach: a domain name or a global IP address.
+
+    localhost, loopback, private-network and Tailscale (100.64.0.0/10) addresses are not public."""
+    try:
+        parts = urlsplit(url.strip())
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return False
+    if parts.scheme.lower() != "https" or not host or host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return True  # a domain name, e.g. <machine>.<tailnet>.ts.net
 
 
 def _officer_jurisdictions() -> Dict[str, Dict[str, Any]]:
@@ -182,6 +201,26 @@ def load_settings() -> Settings:
     if hospital_nodes not in ("in-process", "external"):
         raise ValueError("HOSPITAL_NODES must be 'in-process' or 'external'")
 
+    cors_origins = _list("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    if any("*" in origin for origin in cors_origins):
+        raise ValueError(
+            "CORS_ORIGINS must list the web app's exact addresses, e.g. https://<project>.vercel.app; "
+            "a wildcard would let scripts on any website call this API."
+        )
+
+    # The built-in accounts' password is public (it is in the docs and on the sign-in page). On an address
+    # anyone can reach, it would let anyone sign in as admin.
+    demo_password = os.getenv("DEMO_PASSWORD", "demo-password")
+    public_api_url = os.getenv("PUBLIC_API_URL", "").strip().rstrip("/")
+    api_base_url = os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/")
+    if provider == "demo" and demo_password.strip() in ("", "demo-password"):
+        if _is_public_https(public_api_url) or _is_public_https(api_base_url):
+            raise ValueError(
+                "DEMO_PASSWORD is still the public default 'demo-password' (or empty), but PUBLIC_API_URL or "
+                "API_BASE_URL is a public https address: anyone could sign in as admin. Set a strong DEMO_PASSWORD "
+                "in backend/.env, or leave PUBLIC_API_URL empty and API_BASE_URL local for a local demo."
+            )
+
     # Secrets that are not configured are generated per process. That is fine
     # for a local demo (sessions simply end when the server restarts).
     demo_secret = os.getenv("DEMO_JWT_SECRET", "").strip() or secrets.token_hex(32)
@@ -198,7 +237,7 @@ def load_settings() -> Settings:
         supabase_service_role_key=service_key,
         admin_emails=[email.lower() for email in _list("ADMIN_EMAILS")],
         demo_jwt_secret=demo_secret,
-        demo_password=os.getenv("DEMO_PASSWORD", "demo-password"),
+        demo_password=demo_password,
         node_token_secret=node_secret,
         allow_signup=_flag("ALLOW_SIGNUP", True),
         database_url=database_url,
@@ -220,9 +259,9 @@ def load_settings() -> Settings:
         simulation_end_week=_optional_monday("SIMULATION_END_WEEK"),
         demo_hospital_regions=_pairs("DEMO_HOSPITAL_REGIONS"),
         demo_officer_jurisdictions=_officer_jurisdictions(),
-        cors_origins=_list("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"),
-        api_base_url=os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/"),
-        public_api_url=os.getenv("PUBLIC_API_URL", "").strip().rstrip("/"),
+        cors_origins=cors_origins,
+        api_base_url=api_base_url,
+        public_api_url=public_api_url,
         trust_proxy_headers=_flag("TRUST_PROXY_HEADERS", False),
         allow_hospital_registration=_flag("ALLOW_HOSPITAL_REGISTRATION", True),
     )

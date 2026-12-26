@@ -13,6 +13,7 @@ import {
   Map as MapIcon,
   ScrollText,
   Settings,
+  Syringe,
   TrendingUp,
 } from 'lucide-react'
 import { canSeeAudit, canSeeOfficerViews, isHealthOfficer, isHospitalOperator } from '../../utils/constants'
@@ -34,6 +35,8 @@ export const NAV_ITEMS = [
 
 const MY_HOSPITAL = { to: '/my-hospital', label: 'My hospital', icon: Hospital }
 const PLANNING = { to: '/planning', label: 'Resource planning', icon: BedDouble }
+/** Administrators and FL coordinators: doses needed per region from the forecasts. */
+export const VACCINE_PLANNING = { to: '/vaccine-planning', label: 'Vaccine Planning', icon: Syringe }
 /** Administrators: the public hospital registrations to review. The badge shows how many are pending. */
 export const HOSPITAL_REQUESTS = { to: '/hospital-requests', label: 'Hospital requests', icon: Inbox, badge: 'pendingRegistrations' }
 
@@ -52,7 +55,8 @@ export function navItemsFor(user) {
     (item) => (item.to !== '/audit' || canSeeAudit(user)) && (!OFFICER_VIEWS.includes(item.to) || canSeeOfficerViews(user)),
   )
   if (user?.role === 'hospital_manager') return [PLANNING, MY_HOSPITAL, ...items]
-  if (user?.role === 'admin') return [...items.slice(0, -1), PLANNING, HOSPITAL_REQUESTS, items[items.length - 1]]
+  if (user?.role === 'admin') return [...items.slice(0, -1), PLANNING, VACCINE_PLANNING, HOSPITAL_REQUESTS, items[items.length - 1]]
+  if (user?.role === 'coordinator') return [...items.slice(0, -1), VACCINE_PLANNING, items[items.length - 1]]
   if (isHospitalOperator(user)) return user?.self_registered ? [MY_HOSPITAL, PLANNING, ...items] : [MY_HOSPITAL, ...items]
   return items
 }
