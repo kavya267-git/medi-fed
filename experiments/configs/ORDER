@@ -20,7 +20,6 @@ sim_ehr_baselines
 sim_xray_baselines
 sim_ecg_noniid
 sim_ecg_privacy
-sim_ehr_dp_sgd
 sim_diabetes_dp_sgd
 sim_ecg_fedprox
 > ## Part C. Surveillance forecasting (simulated)

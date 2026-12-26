@@ -1154,6 +1154,53 @@ Class F beats per hospital, training / held-out, for each seed (the rarest class
 
 ![Final macro-F1](results/sim_ecg_privacy/final_f1.png)
 
+### 3d. DP-SGD: diabetes, simulated hospitals, platform defaults
+
+Fixed before any run (26 December 2026); nothing below was changed after seeing a result. The platform's record-level DP-SGD at each hospital with its default settings: every record's gradient clipped to C = 1.0, Gaussian noise multiplier sigma = 1.1, delta = 1e-5, Poisson sampling with q = batch size / n. Epsilon is each hospital's own RDP accountant after the round, as the hospital reports it; the tables show the largest of the four. To measure the whole curve the budget cap (max_epsilon) is raised for this run only; the report names the round from which the platform's default budget of 10 would stop inviting each hospital. As in the platform, under DP-SGD batch normalisation is frozen and class weighting is off. Otherwise the platform's diabetes settings (MLP): FedAvg, 30 rounds of 2 local epochs, batch 32, learning rate 0.003, the same simulated hospitals; 3 seeds.
+
+*Config:* `experiments/configs/sim_diabetes_dp_sgd.yaml`. Data: simulated DIABETES. Partition: natural. 30 rounds × 2 local epochs, batch 32, learning rate 0.003. Seeds: 0, 1, 2. Values are mean ± std over seeds, final round, held-out splits pooled over hospitals.
+
+| Variant | Method | Seeds | Macro-F1 | Accuracy | F1 (positive) | Recall no diabetes | Recall diabetes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| no DP | FedAvg | 3 | 0.755 ± 0.010 | 0.796 ± 0.003 | 0.655 ± 0.027 | 0.884 ± 0.048 | 0.612 ± 0.086 |
+| DP-SGD (C = 1.0, sigma = 1.1) | FedAvg | 3 | 0.658 ± 0.082 | 0.760 ± 0.016 | 0.475 ± 0.167 | 0.936 ± 0.072 | 0.379 ± 0.219 |
+
+Predicted-class distribution (share of held-out beats assigned to each class, final round):
+
+| Variant | Method | Predicted no diabetes | Predicted diabetes |
+| --- | --- | --- | --- |
+| no DP | FedAvg | 0.725 ± 0.058 | 0.275 ± 0.058 |
+| DP-SGD (C = 1.0, sigma = 1.1) | FedAvg | 0.834 ± 0.121 | 0.166 ± 0.121 |
+
+Per round (pooled held-out records of the four hospitals). ε: each hospital's own RDP accountant under DP-SGD (δ = 1e-5), the largest of the four:
+
+| Round | no DP: accuracy | no DP: macro-F1 | DP-SGD (C = 1.0, sigma = 1.1): accuracy | DP-SGD (C = 1.0, sigma = 1.1): macro-F1 | DP-SGD (C = 1.0, sigma = 1.1): ε |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0.615 ± 0.126 | 0.471 ± 0.074 | 0.577 ± 0.141 | 0.444 ± 0.067 | 6.01 ± 0.00 |
+| 2 | 0.698 ± 0.034 | 0.502 ± 0.096 | 0.663 ± 0.029 | 0.435 ± 0.021 | 7.94 ± 0.00 |
+| 3 | 0.710 ± 0.027 | 0.532 ± 0.095 | 0.686 ± 0.018 | 0.436 ± 0.032 | 9.50 ± 0.00 |
+| 5 | 0.746 ± 0.023 | 0.626 ± 0.074 | 0.686 ± 0.016 | 0.426 ± 0.034 | 12.64 ± 0.00 |
+| 10 | 0.791 ± 0.011 | 0.739 ± 0.018 | 0.689 ± 0.018 | 0.449 ± 0.074 | 18.11 ± 0.00 |
+| 15 | 0.794 ± 0.012 | 0.749 ± 0.018 | 0.701 ± 0.034 | 0.485 ± 0.137 | 22.10 ± 0.00 |
+| 20 | 0.793 ± 0.000 | 0.749 ± 0.014 | 0.718 ± 0.033 | 0.540 ± 0.149 | 26.09 ± 0.00 |
+| 25 | 0.791 ± 0.003 | 0.748 ± 0.014 | 0.744 ± 0.032 | 0.601 ± 0.141 | 30.08 ± 0.00 |
+| 30 | 0.796 ± 0.003 | 0.755 ± 0.010 | 0.760 ± 0.016 | 0.658 ± 0.082 | 34.07 ± 0.00 |
+
+DP-SGD (C = 1.0, sigma = 1.1): with the platform's default budget (ε ≤ 10) a hospital is not invited to a round that would take it past the budget: hospital_a from round 6, hospital_b from round 5, hospital_c from round 4, hospital_d from round 4 (first round past it, in any seed).
+
+Partition, seed 0 (training records per class at each hospital):
+
+| Variant | Hospital | Train | Held-out | train neg | train pos |
+| --- | --- | --- | --- | --- | --- |
+| all variants | hospital_a | 195 | 65 | 125 | 70 |
+| all variants | hospital_b | 150 | 50 | 104 | 46 |
+| all variants | hospital_c | 120 | 40 | 95 | 25 |
+| all variants | hospital_d | 112 | 38 | 61 | 51 |
+
+![Learning curves](results/sim_diabetes_dp_sgd/curves.png)
+
+![Final macro-F1](results/sim_diabetes_dp_sgd/final_f1.png)
+
 ### 5. FedProx vs FedAvg under strong label skew: ECG, simulated
 
 alpha = 0.1 Dirichlet label split. FedProx adds mu/2 ||w - w_global||^2 to each hospital's local loss; mu = 0 is FedAvg. Aggregation is the same FedAvg weighted average in all three.
