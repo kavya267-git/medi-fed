@@ -10,11 +10,12 @@ export const MODALITIES = {
     target: 'EfficientNet-B3',
     color: '#7fd6f0',
     soft: 'bg-xray-soft text-xray',
-    // experiments/results/xray_collapse: from random initialisation the model answers "No finding" for every image
-    // for its first 4-12 rounds; after about 20 it separates the classes on the simulated images.
+    // experiments/results/xray_compare: with BatchNorm statistics refreshed at each hospital the model separates
+    // the classes on the simulated images from round 3-6; before that it answers one class for every image.
     experimental:
-      'Experimental. On the simulated images the X-ray model needs about 20 rounds before it tells the two classes ' +
-      'apart; with fewer it answers "No finding" for every image. It has not been tested on real radiographs.',
+      'Experimental. Each hospital refreshes the X-ray model\'s BatchNorm statistics on its own images before ' +
+      'scoring it; on the simulated images it then needs 3 to 6 rounds before it tells the two classes apart, and ' +
+      'with fewer it answers "No finding" for every image. It has not been tested on real radiographs.',
   },
   diabetes: { id: 'diabetes', label: 'Diabetes', name: 'Diabetes screening', target: 'MLP', color: '#c9b2ff', soft: 'bg-diabetes-soft text-diabetes' },
 }

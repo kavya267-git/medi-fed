@@ -22,7 +22,7 @@ Hospital D ── local training ──┘    (weights, sample counts, summary m
 | Area | What it does |
 | --- | --- |
 | Federated learning | Round lifecycle (created → waiting → training → receiving updates → aggregating → evaluating → completed / failed), update validation, FedAvg weighted by sample count, federated evaluation, model versioning |
-| Modalities | EHR → TabNet, ECG → CNN-BiLSTM with RR-interval inputs (CNN-BiLSTM+RR), X-ray → EfficientNet-B3 (experimental: about 20 rounds before it tells the classes apart, [experiments/results/xray_collapse](experiments/results/xray_collapse/README.md)), diabetes (real PIMA records) → small neural network. Separate registries and aggregation; incompatible architectures are never averaged |
+| Modalities | EHR → TabNet, ECG → CNN-BiLSTM with RR-interval inputs (CNN-BiLSTM+RR), X-ray → EfficientNet-B3 (experimental, simulated images only; BatchNorm statistics refreshed at each hospital, after which it tells the classes apart from round 3-6, [experiments/results/xray_compare](experiments/results/xray_compare/README.md); before the fix about 20 rounds, [xray_collapse](experiments/results/xray_collapse/README.md)), diabetes (real PIMA records) → small neural network. Separate registries and aggregation; incompatible architectures are never averaged |
 | Prediction | The hospital agent's **Predict** window uses the global model the hospital kept on a new patient (EHR, diabetes), a file of heartbeats (ECG) or chest X-rays with a Grad-CAM heat map (X-ray, experimental), with the reasons - on the hospital's computer, nothing sent ([docs/prediction.md](docs/prediction.md)) |
 | Security | HTTPS required beyond the local network; optional **secure aggregation** (pairwise masks: the server sees only the sum of updates); optional differential privacy; revocable hashed tokens; hash-chained audit log ([docs/security.md](docs/security.md)) |
 | Hospitals | Four nodes, each with its own data directory. Run in-process for a demo or as separate processes over HTTP |
@@ -57,7 +57,7 @@ npm run dev                                               # http://localhost:517
 Sign in with `admin@fl-healthcare.demo` and the password `demo-password`, open **Federated Learning**, and
 press **Start new round**. Run a few rounds per modality, then look at Models, Explainability and the rest.
 
-Optional: `python scripts/seed_demo.py --rounds 3` (with the API stopped) runs three rounds per modality up
+Optional: `python scripts/seed_demo.py --rounds 3` (with the API stopped) runs three rounds per modality (eight for X-ray) up
 front so the dashboards have history when you first open them.
 
 PyTorch is a large download. If you skip it (`pip install` everything in `backend/requirements.txt` except

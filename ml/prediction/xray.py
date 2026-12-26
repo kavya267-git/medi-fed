@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple, Union
 
@@ -53,6 +53,15 @@ EMPTY_HEATMAP_NOTE = (
 #: Shown, and written to the CSV, instead of an overlay when the heat map is empty: an all-blue overlay would look
 #: like a result. With the experimental X-ray model this is usually "No finding predicted, no heat map".
 NO_HEATMAP = "{prediction} predicted, no heat map"
+#: Said with every result when the BatchNorm statistics could not be refreshed on this hospital's own images. In
+#: experiments/results/xray_compare (simulated images) the model scored far lower with its saved statistics.
+NOT_REFRESHED_NOTE = (
+    "BatchNorm statistics NOT refreshed: there are no X-ray training images in this hospital's data folder, so "
+    "the model uses the statistics saved with it. In the project's tests (simulated images) it was much less "
+    "accurate that way."
+)
+#: The model was not passed through ``with_local_batchnorm``.
+SAVED_STATISTICS_NOTE = "BatchNorm statistics not refreshed: the model uses the statistics saved with it."
 
 PathLike = Union[str, Path]
 
@@ -97,6 +106,29 @@ def load_xray_model(models_dir: Path, backend: Optional[str] = None) -> XrayMode
             "model. Update the agent, or take part in a new round."
         )
     return XrayModel(weights, info, adapter)
+
+
+def with_local_batchnorm(model: XrayModel, data_dir: Optional[PathLike]) -> XrayModel:
+    """The model with its BatchNorm statistics refreshed on this hospital's own X-ray training images (``data_dir``),
+    as when the hospital scores the model after a round (``ml.training.local_trainer.local_batchnorm``). The
+    prediction and its heat map then use the same refreshed weights. They exist in memory only: the saved model
+    file is not changed and nothing is sent. Without training images the saved statistics are kept and
+    ``info["batchnorm"]`` says so (``NOT_REFRESHED_NOTE``); the prediction still works."""
+    from ml.common.datasets import DatasetUnavailableError
+    from ml.training.local_trainer import load_training_splits, local_batchnorm
+
+    try:
+        train = load_training_splits(Path(data_dir), MODALITY)[0] if data_dir else None
+    except (DatasetUnavailableError, OSError, ValueError, KeyError):
+        train = None
+    if train is None or len(train) < 2:
+        return replace(model, info={**model.info, "batchnorm": NOT_REFRESHED_NOTE, "batchnorm_refreshed": False})
+    weights = local_batchnorm(model.adapter, MODALITY, model.weights, train.X)
+    if weights is model.weights:  # a backend without BatchNorm layers (numpy reference): nothing to refresh
+        note, refreshed = "no BatchNorm layers in this backend's model: nothing to refresh", False
+    else:
+        note, refreshed = f"BatchNorm statistics refreshed on this hospital's {len(train)} X-ray training images", True
+    return replace(model, weights=weights, info={**model.info, "batchnorm": note, "batchnorm_refreshed": refreshed})
 
 
 # ---------------------------------------------------------------------------------------------------- input
@@ -156,6 +188,25 @@ def _read_dicom(path: Path) -> np.ndarray:
 
 def read_image(path: PathLike, size: Tuple[int, int] = (DEFAULT_SIZE, DEFAULT_SIZE)) -> np.ndarray:
     """One image as 8-bit greyscale [height, width] at ``size``. Raises ``ValueError`` with a plain message."""
+    return _at_size(_open_grey(path), size)
+
+
+def read_original(path: PathLike) -> np.ndarray:
+    """One image as 8-bit greyscale [height, width] at its own size and shape (for the saved overlay)."""
+    return np.asarray(_open_grey(path), dtype=np.uint8)
+
+
+def _at_size(image, size: Tuple[int, int]) -> np.ndarray:
+    from PIL import Image
+
+    height, width = size
+    if image.size != (width, height):
+        image = image.resize((width, height), Image.BILINEAR)
+    return np.asarray(image, dtype=np.uint8)
+
+
+def _open_grey(path: PathLike):
+    """The file as a greyscale PIL image at its own size. Raises ``ValueError`` with a plain message."""
     from PIL import Image, UnidentifiedImageError
 
     path = Path(path)
@@ -176,10 +227,7 @@ def read_image(path: PathLike, size: Tuple[int, int] = (DEFAULT_SIZE, DEFAULT_SI
             f"{path.name}: unsupported file type '{suffix or 'none'}'. Use PNG, JPEG, BMP or TIFF"
             + (" (or DICOM with pydicom installed)." if suffix not in DICOM_SUFFIXES else ".")
         )
-    height, width = size
-    if image.size != (width, height):
-        image = image.resize((width, height), Image.BILINEAR)
-    return np.asarray(image, dtype=np.uint8)
+    return image
 
 
 def read_images(
@@ -285,15 +333,18 @@ class XrayPredictor:
         """Classify one image file and save the results next to it (or in ``out_dir``):
         ``<file>_xray_predictions.csv`` (one row) and ``<file>_gradcam.png`` (the heat-map overlay; not written
         when the heat map is empty, and the CSV's ``note`` says so instead).
-        Returns the result with ``csv_path``, ``overlay_path`` (None without an overlay) and the image it read."""
+        The overlay has the original image's size and shape: the heat map is scaled back onto it.
+        Returns the result with ``csv_path``, ``overlay_path`` (None without an overlay), the image the model saw
+        (``image``) and the image at its own size (``original``)."""
         path = Path(path)
         folder = Path(out_dir) if out_dir is not None else path.parent
         folder.mkdir(parents=True, exist_ok=True)
-        image = read_image(path, self.size)
+        grey = _open_grey(path)
+        image, original = _at_size(grey, self.size), np.asarray(grey, dtype=np.uint8)
         result = self.predict_one(image)
         overlay = None
         if not result["explanation"]["empty"]:
-            overlay = overlay_png(image, result["explanation"]["heatmap"], folder / f"{path.stem}_gradcam.png")
+            overlay = overlay_png(original, result["explanation"]["heatmap"], folder / f"{path.stem}_gradcam.png")
         row = {
             "file": path.name,
             "prediction": result["prediction"],
@@ -304,11 +355,12 @@ class XrayPredictor:
             "note": result["heatmap_note"],
             "model_version": result["model"]["version"],
             "trained_on_simulated_data": result["model"]["trained_on_simulated_data"],
+            "batchnorm": result["model"]["batchnorm"],
             "disclaimer": DISCLAIMER,
         }
         csv_path = folder / f"{path.stem}_xray_predictions.csv"
         pd.DataFrame([row]).to_csv(csv_path, index=False)
-        return {**result, "image": image, "csv_path": csv_path, "overlay_path": overlay}
+        return {**result, "image": image, "original": original, "csv_path": csv_path, "overlay_path": overlay}
 
     def model_summary(self) -> dict:
         info = self.model.info
@@ -317,6 +369,8 @@ class XrayPredictor:
             "version": info.get("model_version"),
             "round_id": info.get("round_id"),
             "trained_on_simulated_data": info.get("local_data_simulated"),
+            "batchnorm": info.get("batchnorm", SAVED_STATISTICS_NOTE),
+            "batchnorm_refreshed": bool(info.get("batchnorm_refreshed", False)),
         }
 
     def score(self, paths: Union[PathLike, Sequence[PathLike]], overlay_dir: Optional[PathLike] = None) -> tuple:
@@ -348,7 +402,7 @@ class XrayPredictor:
                     without_heat_map += 1
                 elif overlay_dir is not None:
                     target = Path(overlay_dir) / f"{path.stem}_gradcam.png"
-                    overlay_png(image, explanation["heatmap"], target)
+                    overlay_png(read_original(path), explanation["heatmap"], target)  # at the image's own size
                     row["overlay"] = target.name
             rows.append(row)
         for path, message in problems:
@@ -384,15 +438,22 @@ def describe_summary(summary: dict) -> str:
 
 # ---------------------------------------------------------------------------------------------------- pictures
 def image_png(image: np.ndarray, path: PathLike, display_size: Optional[int] = None) -> Path:
-    """The X-ray as a greyscale PNG (optionally enlarged so a small image is visible on screen)."""
+    """The X-ray as a greyscale PNG (optionally scaled so its longer side is ``display_size``, shape kept)."""
     from PIL import Image
 
     picture = Image.fromarray(np.asarray(image, dtype=np.uint8))
     if display_size:
-        picture = picture.resize((display_size, display_size), Image.BILINEAR)
+        picture = picture.resize(_fit(picture.size, display_size), Image.BILINEAR)
     path = Path(path)
     picture.save(path)
     return path
+
+
+def _fit(size: Tuple[int, int], longest: int) -> Tuple[int, int]:
+    """(width, height) scaled so the longer side is ``longest``, the shape kept."""
+    width, height = size
+    scale = longest / max(width, height)
+    return max(1, round(width * scale)), max(1, round(height * scale))
 
 
 def jet(values: np.ndarray) -> np.ndarray:
@@ -421,7 +482,7 @@ def overlay_png(image: np.ndarray, heatmap: np.ndarray, path: PathLike, display_
     blended = (base * (1.0 - opacity) + jet(heat) * opacity).round().clip(0, 255).astype(np.uint8)
     picture = Image.fromarray(blended)
     if display_size:
-        picture = picture.resize((display_size, display_size), Image.BILINEAR)
+        picture = picture.resize(_fit(picture.size, display_size), Image.BILINEAR)
     path = Path(path)
     picture.save(path)
     return path

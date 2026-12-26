@@ -76,6 +76,30 @@ class TorchModelAdapter(ModelAdapter):
         model.load_state_dict(weights_to_state_dict(weights, model.state_dict()), strict=True)
         return model
 
+    def refresh_batchnorm(self, weights: Weights, X: np.ndarray, batch_size: int = 32) -> Weights:
+        """``weights`` with every BatchNorm layer's running statistics replaced by this model's statistics on ``X``
+        (one pass, no gradient; a cumulative average over the batches). The learned parameters are unchanged and the
+        weight format is the same. Only BatchNorm layers are in training mode; dropout and stochastic depth stay off.
+
+        After a few short FedAvg rounds the averaged running statistics do not fit the averaged weights, and the
+        model can predict one class for every image (experiments/xray_compare.py)."""
+        model = self.load_model(weights)
+        layers = [m for m in model.modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)]
+        if not layers or len(X) < 2:
+            return weights
+        device = resolve_device()
+        model.to(device).eval()
+        for layer in layers:
+            layer.reset_running_stats()
+            layer.momentum = None
+            layer.train()
+        with torch.no_grad():
+            for start in range(0, len(X), batch_size):
+                batch = X[start : start + batch_size]
+                if len(batch) >= 2:  # batch statistics need two images
+                    model(self.to_input(batch).to(device))
+        return state_dict_to_weights(model.state_dict())
+
     # ------------------------------------------------------------ training
     def train_local(self, weights: Weights, dataset: ArrayDataset, config: TrainConfig) -> TrainResult:
         config.validate()

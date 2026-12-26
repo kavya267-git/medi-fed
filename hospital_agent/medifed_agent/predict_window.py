@@ -296,8 +296,9 @@ class PredictWindow:
             "into greyscale and resized to the size of your own X-ray training images, and the global model says "
             "whether a finding is likely. The heat map shows the regions that drove that answer (Grad-CAM, or "
             "occlusion sensitivity when the model does not run on PyTorch). The image and the result stay on this "
-            "computer. Experimental: the federated X-ray model needs about 20 rounds before it tells the classes "
-            "apart; with fewer it answers \"No finding\" for every image, with no heat map.",
+            "computer. Experimental, tested on simulated images only: the model's BatchNorm statistics are refreshed "
+            "on your own X-ray training images first; even so it needs 3 to 6 rounds before it tells the classes "
+            "apart, and with fewer it answers \"No finding\" for every image, with no heat map.",
             style="Muted.TLabel",
             wraplength=680,
         ).pack(anchor="w")
@@ -341,11 +342,11 @@ class PredictWindow:
             predictor = self.session.xray_predictor(folder)
             # Writes <file>_xray_predictions.csv and, unless the heat map is empty, <file>_gradcam.png next to the image.
             result = predictor.predict_file(source)
-            image = result["image"]
-            shown = image_png(image, tmp / "xray.png", XRAY_DISPLAY)
+            original = result["original"]  # shown with its own shape, the heat map scaled back onto it
+            shown = image_png(original, tmp / "xray.png", XRAY_DISPLAY)
             heat = None  # an empty heat map is said in words, not shown as an all-blue overlay
             if not result["explanation"]["empty"]:
-                heat = overlay_png(image, result["explanation"]["heatmap"], tmp / "gradcam.png", XRAY_DISPLAY)
+                heat = overlay_png(original, result["explanation"]["heatmap"], tmp / "gradcam.png", XRAY_DISPLAY)
             return result, shown, heat, predictor.size
 
         def done(result, error):
@@ -392,6 +393,7 @@ class PredictWindow:
             lines.append(f"Saved next to the image: {' and '.join(saved)}.")
         model = result["model"]
         lines.append(f"Model: {model.get('architecture')} v{model.get('version')} from {model.get('round_id')}.")
+        lines.append(f"{model.get('batchnorm', '').rstrip('.')}.")
         if model.get("trained_on_simulated_data"):
             lines.append("This hospital's training data for this model was SIMULATED, so the result says nothing about "
                          "real patients.")
@@ -439,6 +441,7 @@ class PredictWindow:
                 lines.append(f"Heat map: {method.rstrip('.')}.")
             model = summary["model"]
             lines.append(f"Model: {model.get('architecture')} v{model.get('version')} from {model.get('round_id')}.")
+            lines.append(f"{model.get('batchnorm', '').rstrip('.')}.")
             if model.get("trained_on_simulated_data"):
                 lines.append("This hospital's training data for this model was SIMULATED.")
             lines.append(f"\n{summary['disclaimer']}")

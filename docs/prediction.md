@@ -247,9 +247,12 @@ classifier. Experiment 1f measured the gain on real MIT-BIH records with unseen 
 hospital kept from its last X-ray round. Choose **Chest X-ray finding (experimental)** in the model list, then
 **Open X-ray image…** for one image or **Score a folder of X-rays…** for a whole folder.
 
-The X-ray model is **experimental**. From random initialisation it answers "No finding" for every image for its
-first 4 to 12 rounds, and the live system and a seeded demo have trained only a few X-ray rounds, so expect
-"No finding predicted, no heat map" (see **Limits** below).
+The X-ray model is **experimental**: it has been tested on simulated images only. Before predicting, the agent
+refreshes the model's BatchNorm statistics on this hospital's own X-ray training images, as the hospital does
+when it scores the model after a round; the prediction and its heat map use that same refreshed model, which
+stays in memory (the saved model file is not changed and nothing is sent). Without X-ray training images the
+saved statistics are used, and every result says "BatchNorm statistics NOT refreshed". Before this fix the model
+answered "No finding" for every image for its first 4 to 12 rounds (see **Limits** below).
 
 ![The Predict window with a SIMULATED chest X-ray and its Grad-CAM heat map](results/agent_xray_predict.png)
 
@@ -286,11 +289,17 @@ first 4 to 12 rounds, and the live system and a seeded demo have trained only a 
   - The X-ray model in this project was trained on **SIMULATED** images, unless the hospital prepared NIH
     ChestX-ray14. The agent says so on every result when the saved model's `local_data_simulated` is true. A
     result on a real radiograph then says nothing about that patient.
-  - The federated X-ray model is weak. With FedAvg on the simulated hospitals, macro-F1 was 0.527 ± 0.136 after
-    10 rounds, against 0.982 for the centralised upper bound (experiment 1c). It had not converged.
-  - Why it answers "No finding": too few rounds. From random initialisation every run predicted one class for
+  - Before the fix (BatchNorm statistics saved in the weights), the federated X-ray model was weak: with FedAvg
+    on the simulated hospitals, macro-F1 was 0.527 ± 0.136 after 10 rounds, against 0.982 for the centralised
+    upper bound (experiment 1c). It had not converged.
+  - With the statistics refreshed at each hospital, held-out macro-F1 after 8 rounds was 0.990 ± 0.006 against
+    0.582 ± 0.060 with the saved statistics (3 seeds, 250 SIMULATED images,
+    `experiments/results/xray_compare/README.md`). This says nothing about real radiographs.
+  - Before the fix, the explanation given was too few rounds (corrected: the main cause was stale BatchNorm
+    statistics; recalibrating them on the pooled data of all hospitals did not help, refreshing them at each
+    hospital does). From random initialisation every run predicted one class for
     its first 4 to 12 rounds; at round 3 every image was "No finding" on all seeds. After 20 rounds, held-out
-    macro-F1 was 0.731 ± 0.054 (3 seeds, simulated images). Class weights and BatchNorm recalibration did not
+    macro-F1 was 0.731 ± 0.054 (3 seeds, simulated images). Class weights and pooled BatchNorm recalibration did not
     change the early rounds and were not better at round 20 (0.646 ± 0.119). Chosen on validation data only:
     `experiments/results/xray_collapse/README.md`.
   - Treat every result as a research output, never as a diagnosis.
