@@ -241,7 +241,7 @@ classifier. Experiment 1f measured the gain on real MIT-BIH records with unseen 
   (`CNNBiLSTMRRAdapter`), `ml/simulation/ecg.py` (`simulate_rr`), `ml/common/real_data.py`
   (`prepare_mitdb_records`).
 
-## X-ray images (agent 1.4.0; overlay and files from 1.4.1)
+## X-ray images (agent 1.4.0; overlay and files from 1.4.1; BatchNorm refresh and the overlay at the image's own size from 1.6.0)
 
 **Predict** in the agent also classifies chest X-rays with the global X-ray model (EfficientNet-B3) that the
 hospital kept from its last X-ray round. Choose **Chest X-ray finding (experimental)** in the model list, then
