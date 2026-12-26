@@ -392,6 +392,7 @@ class PredictWindow:
             lines.append(f"Saved next to the image: {' and '.join(saved)}.")
         model = result["model"]
         lines.append(f"Model: {model.get('architecture')} v{model.get('version')} from {model.get('round_id')}.")
+        lines.append(f"{model.get('batchnorm', '').rstrip('.')}.")
         if model.get("trained_on_simulated_data"):
             lines.append("This hospital's training data for this model was SIMULATED, so the result says nothing about "
                          "real patients.")
@@ -439,6 +440,7 @@ class PredictWindow:
                 lines.append(f"Heat map: {method.rstrip('.')}.")
             model = summary["model"]
             lines.append(f"Model: {model.get('architecture')} v{model.get('version')} from {model.get('round_id')}.")
+            lines.append(f"{model.get('batchnorm', '').rstrip('.')}.")
             if model.get("trained_on_simulated_data"):
                 lines.append("This hospital's training data for this model was SIMULATED.")
             lines.append(f"\n{summary['disclaimer']}")

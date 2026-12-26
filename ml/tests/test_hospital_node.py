@@ -175,3 +175,34 @@ def test_node_token_is_only_sent_over_https_or_the_local_network(monkeypatch):
     monkeypatch.setenv("MEDIFED_ALLOW_INSECURE_HTTP", "1")
     assert check_server_url("http://medifed.example.org")
     assert is_local_address("hospital-pc") and not is_local_address("example.com")
+
+
+def test_xray_is_scored_with_local_batchnorm_statistics_that_are_never_sent(tmp_path):
+    """The X-ray model is scored with BatchNorm statistics refreshed on this hospital's training images. Those stay
+    here: the node sends only the evaluation's counts, and the model it keeps is the one it downloaded."""
+    pytest.importorskip("torch")
+    from ml.registry import get_adapter
+    from ml.training.local_trainer import load_training_splits
+
+    generate_hospital_data(tmp_path, SIMULATED_HOSPITALS[0], seed=1, scale=0.2, modalities=["xray"])
+    data_dir = tmp_path / "hospital_a"
+    adapter = get_adapter("xray", "pytorch")
+    transport = RecordingTransport("xray")
+    transport.global_weights = adapter.init_weights(0)
+    node = HospitalNode("hospital_a", data_dir, transport, "pytorch")
+    node.keep_result_model = True
+    info = node.join("r1")
+    node.evaluate_and_report("r1", info)
+
+    sent = [call for call in transport.calls if call[0] not in ("join", "fetch")]
+    assert [call[0] for call in sent] == ["evaluation"]  # no weights leave during evaluation
+    _, evaluation, explanation = sent[0]
+    assert set(evaluation) == {"confusion", "loss_sum", "num_samples"} and explanation is None
+    kept = weights_from_bytes(node.last_result_model)  # what the agent saves as the global model
+    assert all(np.array_equal(kept[key], transport.global_weights[key]) for key in transport.global_weights)
+
+    train, validation, _ = load_training_splits(data_dir, "xray")
+    refreshed = adapter.refresh_batchnorm(transport.global_weights, train.X)
+    assert evaluation["loss_sum"] == pytest.approx(adapter.evaluate(refreshed, validation).loss_sum, rel=1e-5)
+    stored = adapter.evaluate(transport.global_weights, validation).loss_sum
+    assert evaluation["loss_sum"] != pytest.approx(stored, rel=1e-3)

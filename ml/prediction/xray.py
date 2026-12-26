@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple, Union
 
@@ -53,6 +53,15 @@ EMPTY_HEATMAP_NOTE = (
 #: Shown, and written to the CSV, instead of an overlay when the heat map is empty: an all-blue overlay would look
 #: like a result. With the experimental X-ray model this is usually "No finding predicted, no heat map".
 NO_HEATMAP = "{prediction} predicted, no heat map"
+#: Said with every result when the BatchNorm statistics could not be refreshed on this hospital's own images. In
+#: experiments/results/xray_compare (simulated images) the model scored far lower with its saved statistics.
+NOT_REFRESHED_NOTE = (
+    "BatchNorm statistics NOT refreshed: there are no X-ray training images in this hospital's data folder, so "
+    "the model uses the statistics saved with it. In the project's tests (simulated images) it was much less "
+    "accurate that way."
+)
+#: The model was not passed through ``with_local_batchnorm``.
+SAVED_STATISTICS_NOTE = "BatchNorm statistics not refreshed: the model uses the statistics saved with it."
 
 PathLike = Union[str, Path]
 
@@ -97,6 +106,29 @@ def load_xray_model(models_dir: Path, backend: Optional[str] = None) -> XrayMode
             "model. Update the agent, or take part in a new round."
         )
     return XrayModel(weights, info, adapter)
+
+
+def with_local_batchnorm(model: XrayModel, data_dir: Optional[PathLike]) -> XrayModel:
+    """The model with its BatchNorm statistics refreshed on this hospital's own X-ray training images (``data_dir``),
+    as when the hospital scores the model after a round (``ml.training.local_trainer.local_batchnorm``). The
+    prediction and its heat map then use the same refreshed weights. They exist in memory only: the saved model
+    file is not changed and nothing is sent. Without training images the saved statistics are kept and
+    ``info["batchnorm"]`` says so (``NOT_REFRESHED_NOTE``); the prediction still works."""
+    from ml.common.datasets import DatasetUnavailableError
+    from ml.training.local_trainer import load_training_splits, local_batchnorm
+
+    try:
+        train = load_training_splits(Path(data_dir), MODALITY)[0] if data_dir else None
+    except (DatasetUnavailableError, OSError, ValueError, KeyError):
+        train = None
+    if train is None or len(train) < 2:
+        return replace(model, info={**model.info, "batchnorm": NOT_REFRESHED_NOTE, "batchnorm_refreshed": False})
+    weights = local_batchnorm(model.adapter, MODALITY, model.weights, train.X)
+    if weights is model.weights:  # a backend without BatchNorm layers (numpy reference): nothing to refresh
+        note, refreshed = "no BatchNorm layers in this backend's model: nothing to refresh", False
+    else:
+        note, refreshed = f"BatchNorm statistics refreshed on this hospital's {len(train)} X-ray training images", True
+    return replace(model, weights=weights, info={**model.info, "batchnorm": note, "batchnorm_refreshed": refreshed})
 
 
 # ---------------------------------------------------------------------------------------------------- input
@@ -323,6 +355,7 @@ class XrayPredictor:
             "note": result["heatmap_note"],
             "model_version": result["model"]["version"],
             "trained_on_simulated_data": result["model"]["trained_on_simulated_data"],
+            "batchnorm": result["model"]["batchnorm"],
             "disclaimer": DISCLAIMER,
         }
         csv_path = folder / f"{path.stem}_xray_predictions.csv"
@@ -336,6 +369,8 @@ class XrayPredictor:
             "version": info.get("model_version"),
             "round_id": info.get("round_id"),
             "trained_on_simulated_data": info.get("local_data_simulated"),
+            "batchnorm": info.get("batchnorm", SAVED_STATISTICS_NOTE),
+            "batchnorm_refreshed": bool(info.get("batchnorm_refreshed", False)),
         }
 
     def score(self, paths: Union[PathLike, Sequence[PathLike]], overlay_dir: Optional[PathLike] = None) -> tuple:

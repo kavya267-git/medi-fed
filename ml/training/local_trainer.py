@@ -91,7 +91,27 @@ def evaluate_on_local_data(
     split: str = "val",
     missingness: Optional[MissingnessConfig] = None,
 ) -> EvalResult:
-    """Score a model on this hospital's held-out split; returns sufficient statistics only."""
+    """Score a model on this hospital's held-out split; returns sufficient statistics only.
+
+    X-ray: the model is scored with BatchNorm statistics refreshed on this hospital's training images
+    (``local_batchnorm``); the refreshed weights stay here."""
     adapter = get_adapter(modality, backend)
     train, validation, _ = load_training_splits(hospital_dir, modality, missingness)
+    weights = local_batchnorm(adapter, modality, weights, train.X)
     return adapter.evaluate(weights, train if split == "train" else validation)
+
+
+#: Modalities whose global model gets its BatchNorm statistics refreshed on the hospital's own training images before
+#: it is scored, and in the agent before it predicts. Chosen by experiments/xray_compare.py (8 rounds, 3 seeds,
+#: rule fixed before the runs): on every seed it lifted the X-ray model out of predicting "No finding" for every
+#: image. Training, the weights sent and their average are unchanged.
+REFRESH_BATCHNORM = frozenset({"xray"})
+
+
+def local_batchnorm(adapter, modality: str, weights: Weights, X) -> Weights:
+    """``weights`` with BatchNorm statistics from ``X`` (this hospital's training inputs) for the modalities in
+    ``REFRESH_BATCHNORM``; otherwise, and for a backend without BatchNorm (numpy reference), unchanged."""
+    refresh = getattr(adapter, "refresh_batchnorm", None)
+    if modality not in REFRESH_BATCHNORM or refresh is None:
+        return weights
+    return refresh(weights, X)

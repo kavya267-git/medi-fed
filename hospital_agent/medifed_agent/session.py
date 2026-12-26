@@ -265,9 +265,10 @@ class AgentSession:
 
     def xray_predictor(self, folder: Optional[Path] = None):
         """A chest X-ray classifier for the saved global X-ray model, at the size of this hospital's own X-ray
-        training images (``folder``). Runs on this machine only."""
+        training images (``folder``), with BatchNorm statistics refreshed on those images, as in the hospital's
+        evaluation after a round. Runs on this machine only."""
         from ml.prediction.local import PredictionUnavailable
-        from ml.prediction.xray import XrayPredictor, load_xray_model, training_image_size
+        from ml.prediction.xray import XrayPredictor, load_xray_model, training_image_size, with_local_batchnorm
 
         info = self.xray_model_info() or {}
         key = ("xray", info.get("sha256"), str(folder) if folder else None)
@@ -275,7 +276,8 @@ class AgentSession:
         if cached is not None and cached[0] == key:
             return cached[1]
         try:
-            predictor = XrayPredictor(load_xray_model(self.models_dir), training_image_size(folder))
+            model = with_local_batchnorm(load_xray_model(self.models_dir), folder)
+            predictor = XrayPredictor(model, training_image_size(folder))
         except PredictionUnavailable as exc:
             raise AgentError(str(exc)) from exc
         self._xray_predictor = (key, predictor)
