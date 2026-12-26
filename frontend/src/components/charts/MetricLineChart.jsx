@@ -30,7 +30,8 @@ export function MetricLineChart({ data, xKey, xLabel, series, percent = false, h
           tickFormatter={(value) => (percent ? `${Math.round(value * 100)}%` : Number(value).toFixed(2))}
         />
         <Tooltip {...TOOLTIP_STYLE} formatter={(value, name) => [format(value), name]} />
-        <Legend verticalAlign="top" height={30} iconType="plainline" wrapperStyle={{ fontSize: 13 }} />
+        {/* No fixed height: on a phone the labels wrap onto two lines, and a 30 px box let them run into the top tick. */}
+        <Legend verticalAlign="top" iconType="plainline" wrapperStyle={{ fontSize: 13, paddingBottom: 6 }} />
         {series.map((item) => (
           <Line
             key={item.key}

@@ -69,7 +69,7 @@ function HospitalCard({ hospital, canManage, canOpen, onToggle, busy }) {
   const participation = PARTICIPATION[hospital.fl_participation] || PARTICIPATION.IDLE
   const external = hospital.node_mode === 'external'
   return (
-    <Card as="article" className="flex flex-col">
+    <Card as="article" className="flex min-w-0 flex-col">
       <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
         <div className="min-w-0">
           <p className="font-mono text-xs text-muted">{hospital.id}</p>
@@ -222,7 +222,7 @@ export default function Hospitals() {
         }
       >
         {(hospitals) => (
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {hospitals.map((hospital) => (
               <HospitalCard
                 key={hospital.id}

@@ -166,7 +166,7 @@ export function AppShell() {
             <button
               type="button"
               onClick={signOut}
-              className="inline-flex h-9 items-center gap-2 rounded-full border border-white/20 px-4 text-sm font-medium text-ink hover:bg-white/10"
+              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-white/20 px-3 text-sm font-medium text-ink hover:bg-white/10 sm:px-4"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
               Sign out
