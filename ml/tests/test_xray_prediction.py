@@ -339,17 +339,24 @@ def test_the_saved_overlay_has_the_original_size_and_shape(setup, tmp_path, monk
         assert heat.size == (256, 171)
 
 
-def test_prediction_and_heat_map_use_statistics_refreshed_on_the_hospitals_images(setup, monkeypatch):
+@pytest.fixture(scope="module")
+def torch_setup(tmp_path_factory):
+    """As ``setup``, on PyTorch whatever ML_BACKEND says (the backend tests set numpy-reference for the whole run)."""
+    pytest.importorskip("torch")
+    pytest.importorskip("torchvision")
+    return _train_and_save(tmp_path_factory.mktemp("xraytorch"), backend="pytorch")
+
+
+def test_prediction_and_heat_map_use_statistics_refreshed_on_the_hospitals_images(torch_setup, monkeypatch):
     import ml.prediction.xray as xray
 
-    models_dir, data_dir, images, _ = setup
-    saved = load_xray_model(models_dir)
-    if not hasattr(saved.adapter, "refresh_batchnorm"):
-        pytest.skip("needs the PyTorch backend")
+    models_dir, data_dir, images = torch_setup
+    saved = load_xray_model(models_dir, backend="pytorch")
+    assert hasattr(saved.adapter, "refresh_batchnorm")
     model = with_local_batchnorm(saved, data_dir)
     assert model.info["batchnorm_refreshed"] is True and "refreshed" in model.info["batchnorm"]
     assert any(not np.array_equal(model.weights[k], saved.weights[k]) for k in saved.weights if k.endswith("running_mean"))
-    reloaded = load_xray_model(models_dir)  # the saved model file is not changed
+    reloaded = load_xray_model(models_dir, backend="pytorch")  # the saved model file is not changed
     assert all(np.array_equal(reloaded.weights[k], saved.weights[k]) for k in saved.weights)
 
     predictor = XrayPredictor(model, training_image_size(data_dir))
