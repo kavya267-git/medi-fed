@@ -177,7 +177,7 @@ close it to leave. Next time, `.venv\Scripts\python scripts\setup_hospital.py ho
 3. Download `MediFed-Hospital-Agent-Windows.zip` from the same page (or from
    https://github.com/kavya267-git/medi-fed/releases/latest), unzip it and run the agent. Windows SmartScreen
    may warn because the program is not signed: "More info" → "Run anyway". The bottom line of the window shows
-   the agent's version: it must be **1.5.0 or newer** (older agents cannot train the current ECG model; if you
+   the agent's version: it must be **1.6.0 or newer** (older agents cannot train the current ECG model and score the X-ray model differently; if you
    get an older one, ask the owner, and use 5.1 meanwhile).
 4. In the agent, type the coordinator's address and paste the token, press **Check token** (it shows your
    hospital's name), choose **Use sample data (SIMULATED)**, press **Check data**, then **Connect**.
