@@ -242,3 +242,14 @@ def test_empty_outcome_column_gives_a_clear_message(tmp_path):
     mapping.label = "Outcome"
     with pytest.raises(ValueError, match="empty in every row"):
         import_export(frame, mapping, tmp_path)
+
+
+def test_the_name_of_the_imported_file_stays_at_the_hospital(tmp_path):
+    from ml.common.datasets import local_data_summary
+
+    frame = messy_ehr()
+    mapping = suggest_mapping("ehr", frame.columns)
+    mapping.label_positive = ["Died"]
+    mapping.male_values = ["M"]
+    import_export(frame, mapping, tmp_path / "data", source_name="Ramesh_Kumar_ward3.csv")
+    assert "Ramesh" not in str(local_data_summary(tmp_path / "data"))

@@ -42,6 +42,14 @@ from ml.registry import get_adapter
 from ml.training.local_trainer import evaluate_on_local_data, load_training_splits, train_on_local_data
 
 
+def failure_message(exc: Exception) -> str:
+    """What the coordinator is told when a round fails here: the kind of error, not its text, because the text
+    can hold a value from the records or a folder name. The full text goes to the hospital's own log."""
+    if isinstance(exc, PrivacyBudgetExhausted):
+        return str(exc)  # written by this program: the budget's numbers only
+    return f"failed with {type(exc).__name__}; the details are in the hospital's own log"
+
+
 class CoordinatorTransport(Protocol):
     """How a node reaches the coordinator (in-process in simulation, HTTP otherwise)."""
 
@@ -292,5 +300,5 @@ class HospitalNode:
             stage = "training"
             self.train_and_submit(round_id, info)
         except Exception as exc:
-            self.transport.report_failure(round_id, self.hospital_id, stage, str(exc))
+            self.transport.report_failure(round_id, self.hospital_id, stage, failure_message(exc))
             raise

@@ -32,7 +32,7 @@ from ml import __version__
 from ml.common.datasets import local_data_summary
 from ml.privacy.dp_sgd import PrivacyBudgetExhausted
 from ml.registry import BackendUnavailableError, configured_backend, get_adapter
-from ml.training.hospital_node import HospitalNode
+from ml.training.hospital_node import HospitalNode, failure_message
 from ml.training.http_transport import CoordinatorError, HttpTransport
 
 HEARTBEAT_SECONDS = 10.0
@@ -333,7 +333,7 @@ class NodeRunner:
             self.log(f"{label} · declined ({exc})")
             return
         except Exception as exc:
-            self.transport.report_failure(round_id, self.hospital_id, stage, str(exc))
+            self.transport.report_failure(round_id, self.hospital_id, stage, failure_message(exc))
             self.log(f"{label} · {stage} failed: {exc}")
             return
         try:
@@ -348,7 +348,7 @@ class NodeRunner:
             self.node.evaluate_and_report(round_id, info)
             self.log(f"{label} · evaluated {self._f1_text(info['modality'])} on local held-out data")
         except Exception as exc:
-            self.transport.report_failure(round_id, self.hospital_id, "evaluation", str(exc))
+            self.transport.report_failure(round_id, self.hospital_id, "evaluation", failure_message(exc))
             self.log(f"{label} · evaluation failed: {exc}")
             return
         payload, self.node.last_result_model = self.node.last_result_model, None
