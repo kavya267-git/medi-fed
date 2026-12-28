@@ -69,7 +69,8 @@ def _labels(modality: str, y: np.ndarray, split: str, problems: List[str]) -> Di
     allowed = set(LABELS[modality])
     found = set(np.unique(y).tolist())
     if found - allowed:
-        problems.append(f"{split}: labels {sorted(found - allowed)} are not allowed; use {sorted(allowed)}")
+        wrong = int(np.sum(~np.isin(y, sorted(allowed))))
+        problems.append(f"{split}: {wrong} record(s) have a label other than {sorted(allowed)}")
     return {LABEL_NAMES[modality][k]: int(np.sum(y == k)) for k in LABELS[modality]}
 
 
@@ -121,7 +122,9 @@ def check_modality(data_dir: Path, modality: str) -> dict:
             problems.append(f"{split}: no file found (expected the layout written by scripts/prepare_real_data.py)")
             continue
         except (ValueError, KeyError, OSError) as exc:
-            problems.append(f"{split}: cannot be read: {str(exc)[:160]}")
+            # An OSError's text holds the folder's full path; its reason alone is enough.
+            reason = (exc.strerror or type(exc).__name__) if isinstance(exc, OSError) else str(exc)
+            problems.append(f"{split}: cannot be read: {reason[:160]}")
             continue
         counts[split] = len(dataset)
         X = np.asarray(dataset.X)

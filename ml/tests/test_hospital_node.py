@@ -206,3 +206,59 @@ def test_xray_is_scored_with_local_batchnorm_statistics_that_are_never_sent(tmp_
     assert evaluation["loss_sum"] == pytest.approx(adapter.evaluate(refreshed, validation).loss_sum, rel=1e-5)
     stored = adapter.evaluate(transport.global_weights, validation).loss_sum
     assert evaluation["loss_sum"] != pytest.approx(stored, rel=1e-3)
+
+
+def _put_a_name_in_the_age_column(hospital_dir, target):
+    """A copy of the hospital's EHR files with a (made-up) patient name typed into the first row's age."""
+    import shutil
+
+    shutil.copytree(hospital_dir / "ehr", target / "ehr")
+    path = target / "ehr" / "train.csv"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    position = lines[0].split(",").index("age")
+    cells = lines[1].split(",")
+    cells[position] = "Ramesh Kumar"
+    lines[1] = ",".join(cells)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return target
+
+
+def test_a_failure_report_never_carries_a_value_from_the_records(hospital_dir, tmp_path):
+    folder = _put_a_name_in_the_age_column(hospital_dir, tmp_path)
+    transport = RecordingTransport("ehr")
+    with pytest.raises(ValueError):
+        HospitalNode("hospital_a", folder, transport, "numpy-reference").run_round("r1")
+    kind, _stage, message = transport.calls[-1]
+    assert kind == "failure" and "Ramesh" not in message
+
+
+def test_a_failure_report_never_carries_a_folder_name(tmp_path):
+    transport = RecordingTransport("ehr")
+    with pytest.raises(FileNotFoundError):
+        HospitalNode("hospital_x", tmp_path / "Dr Ramesh patients", transport, "numpy-reference").run_round("r1")
+    assert "Ramesh" not in transport.calls[-1][2]
+
+
+def test_the_data_check_names_the_column_but_not_the_value_or_folder(hospital_dir, tmp_path):
+    from ml.common.data_check import check_modality
+
+    folder = _put_a_name_in_the_age_column(hospital_dir, tmp_path / "Dr Ramesh patients")
+    problems = " ".join(check_modality(folder, "ehr")["problems"])
+    assert "age" in problems and "Ramesh" not in problems
+
+
+def test_the_data_check_counts_wrong_outcomes_without_repeating_them(hospital_dir, tmp_path):
+    import shutil
+
+    from ml.common.data_check import check_modality
+    from ml.common.tabular import tabular_schema
+
+    shutil.copytree(hospital_dir / "ehr", tmp_path / "ehr")
+    path = tmp_path / "ehr" / "train.csv"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    cells = lines[1].split(",")
+    cells[lines[0].split(",").index(tabular_schema("ehr").label_column)] = "9812345678"
+    lines[1] = ",".join(cells)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    problems = " ".join(check_modality(tmp_path, "ehr")["problems"])
+    assert "1 record(s)" in problems and "9812345678" not in problems

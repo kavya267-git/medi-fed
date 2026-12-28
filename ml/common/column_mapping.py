@@ -454,7 +454,7 @@ def import_export(
     train, val = split_train_val(groups, np.random.default_rng(seed), val_fraction)
     X = table[schema.feature_names].to_numpy(dtype=np.float32)
     y = labels.astype(np.int64)
-    notes = [f"Imported from {source_name} with the hospital's column mapping"]
+    notes = ["Imported from the hospital's own export with its column mapping"]
     if dropped:
         notes.append(f"{dropped} row(s) without an outcome dropped")
     if report["filled_with_reference"]:
@@ -463,7 +463,7 @@ def import_export(
         notes.append("converted: " + "; ".join(report["converted"]))
     manifest = save_local_dataset(
         Path(data_dir), mapping.modality, train=(X[train], y[train]), val=(X[val], y[val]), source="hospital-export",
-        description=". ".join(notes) + ".",
+        description=". ".join(notes) + ".", source_file=source_name,
     )
     return {"manifest": manifest, "report": report, "dropped_without_label": dropped}
 
