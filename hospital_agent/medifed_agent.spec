@@ -5,7 +5,7 @@
 # excluded explicitly.
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 HERE = Path(SPECPATH)
 ROOT = HERE.parent
@@ -29,6 +29,10 @@ excluded = [
 a = Analysis(
     [str(HERE / "run_agent.py")],
     pathex=[str(ROOT), str(HERE)],
+    # torchvision loads its compiled operators (_C_stable.pyd, image_stable.pyd) by path with torch.ops.load_library,
+    # so PyInstaller does not find them on its own. Without them the X-ray model
+    # fails to load ("operator torchvision::nms does not exist"); --help alone does not show it.
+    binaries=collect_dynamic_libs("torchvision", search_patterns=["*.dll", "*.pyd"]),
     hiddenimports=hidden,
     excludes=excluded,
     noarchive=False,

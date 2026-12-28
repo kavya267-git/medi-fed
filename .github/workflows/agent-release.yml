@@ -38,6 +38,9 @@ jobs:
       - name: Smoke test the headless program
         run: |
           & "hospital_agent/dist/MediFed-Hospital-Agent/medifed-agent.exe" --help
+          # Builds every model: catches a build that left out a compiled part (--help alone does not).
+          & "hospital_agent/dist/MediFed-Hospital-Agent/medifed-agent.exe" --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Attach to the release
         uses: softprops/action-gh-release@v2

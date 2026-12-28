@@ -301,3 +301,33 @@ def test_evaluate_the_global_model_on_own_labelled_records(agent_home, tmp_path,
     c = result["confusion"]
     assert c["tp"] + c["fn"] + c["tn"] + c["fp"] == 40 and result["model"]["version"] == 2
     assert saved.read_text(encoding="utf-8") == before
+
+
+def test_self_test_builds_every_model(capsys):
+    pytest.importorskip("torch")
+    pytest.importorskip("torchvision")
+    from medifed_agent.cli import main
+
+    from ml.common.types import MODALITIES
+
+    assert main(["--self-test"]) == 0
+    out = capsys.readouterr().out
+    for modality in MODALITIES:
+        assert f"{modality.upper()}: " in out and "built" in out
+
+
+def test_self_test_fails_when_a_model_cannot_be_built(capsys, monkeypatch):
+    from medifed_agent.cli import main
+
+    import ml.registry
+
+    def broken(modality, backend=None):
+        if modality == "xray":
+            raise RuntimeError("operator torchvision::nms does not exist")
+        return type("Ok", (), {"architecture": "ok", "init_weights": lambda self, seed: {}})()
+
+    monkeypatch.setattr(ml.registry, "get_adapter", broken)
+    assert main(["--self-test"]) == 1
+    captured = capsys.readouterr()
+    assert "XRAY: FAILED (operator torchvision::nms does not exist)" in captured.err
+    assert "ECG: ok built" in captured.out
