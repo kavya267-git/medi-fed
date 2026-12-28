@@ -10,6 +10,26 @@ privacy checks and an audit trail sit on top, and a React dashboard shows the wh
 > Federated learning reduces the need to centralise raw patient data. It does not, on its own, guarantee
 > privacy. This is a research prototype, not a medical device, and nothing it shows is clinical evidence.
 
+**Live demo:** https://fl-health.vercel.app (the hospitals, patients and cases on it are SIMULATED)
+
+**Hospital app for Windows (latest release):**
+[MediFed-Hospital-Agent-Windows.zip](https://github.com/kavya267-git/medi-fed/releases/latest/download/MediFed-Hospital-Agent-Windows.zip)
+([release notes](https://github.com/kavya267-git/medi-fed/releases/latest))
+
+| Dashboard | Disease surveillance | Situation report |
+| --- | --- | --- |
+| ![Dashboard with the SIMULATED label](docs/screenshots/dashboard.png) | ![Disease surveillance map marked SIMULATED DATA - NOT REAL CASES](docs/screenshots/surveillance.png) | ![Situation report marked SIMULATED DATA - NOT REAL CASES](docs/screenshots/situation.png) |
+
+### Results at a glance
+
+| Question | Data | Own hospital only | Pooled (all data in one place) | Federated (FedAvg) |
+| --- | --- | --- | --- | --- |
+| ECG beat classes on patients never seen in training, macro-F1, with RR-interval inputs | real (MIT-BIH Arrhythmia Database) | 0.374 | 0.414 | **0.477** |
+| Small hospitals (60 ECG training records each): own model vs the global model, macro-F1 | SIMULATED | 0.747 | - | **0.936** |
+
+Mean over 3 seeds. Details: [experiments/RESULTS.md](experiments/RESULTS.md) (experiment 1f) and
+[docs/global_vs_local.md](docs/global_vs_local.md).
+
 ```
 Hospital A ── local training ──┐
 Hospital B ── local training ──┤                          FedAvg
@@ -91,7 +111,7 @@ docs/          Architecture, API reference, setup guide, methodology
 
 ```bash
 pip install -r backend/requirements-dev.txt
-pytest                      # backend, ml and analytics suites
+pytest                      # every Python suite: backend, ml, analytics, experiments, hospital agent
 
 cd frontend && npm test     # frontend suite (Vitest + Testing Library)
 ```
@@ -115,3 +135,16 @@ The PyTorch model tests are skipped automatically when PyTorch is not installed.
 - [data/boundaries/README.md](data/boundaries/README.md) - the Karnataka district boundaries (geoBoundaries, ODbL 1.0) and how to load them
 - [docs/methodology.md](docs/methodology.md) - models, FedAvg, evaluation, hotspot and forecast methods, explainability, privacy, and their limits
 - [docs/verification.md](docs/verification.md) - what has been executed (including PyTorch training results), and what has not
+
+## Team
+
+Barigala Kavya, Chaitra A Kuppasta, Jayalaxmi Kombariskoppa, Sagar Patil
+
+Guide: Mr. Sudeepkumar Kundgol
+
+Department of Computer Science and Engineering (AI & ML), A.G.M Rural College of Engineering and Technology,
+Varur, Hubballi
+
+## Acknowledgements
+
+Developed with AI assistance from Claude (Anthropic).
