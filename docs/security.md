@@ -12,8 +12,8 @@ research prototype; none of this makes it a certified medical or security produc
 | Training loss and local validation scores | The hospital's data files |
 | Confusion-matrix counts on held-out data | |
 | Average feature importance (EHR and diabetes only; no individual values) | |
-| Data summary: record counts and which columns exist | |
-| Online status (heartbeat) | |
+| Data summary and local data check: record and label counts, which inputs exist, and problems by column name | Names, phone numbers and patient IDs in the hospital's file: the import keeps only the model's inputs and the outcome |
+| Online status (heartbeat): computer name, software version, device | The name of the imported file, folder names, and the text of local errors (only the kind of error is sent) |
 
 Prediction with the global model runs entirely on the hospital's computer (`ml/prediction/`).
 

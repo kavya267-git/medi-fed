@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -62,8 +62,12 @@ def save_local_dataset(
     val: tuple,
     source: str,
     description: str,
+    source_file: Optional[str] = None,
 ) -> dict:
-    """Write both splits and a manifest. ``train``/``val`` are ``(X, y)`` tuples."""
+    """Write both splits and a manifest. ``train``/``val`` are ``(X, y)`` tuples.
+
+    ``description`` is shared with the coordinator (``local_data_summary``). ``source_file``, the name of the
+    hospital's own file, is not: it can contain a patient's name."""
     directory = modality_dir(hospital_dir, modality)
     directory.mkdir(parents=True, exist_ok=True)
     for split, (X, y) in (("train", train), ("val", val)):
@@ -89,8 +93,20 @@ def save_local_dataset(
         "splits": {"train": int(len(train[1])), "val": int(len(val[1]))},
         "written_at": datetime.now(timezone.utc).isoformat(),
     }
+    if source_file:
+        manifest["source_file"] = source_file  # stays in this folder
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest
+
+
+def _numbers(frame: pd.DataFrame, columns: Sequence[str], dtype) -> np.ndarray:
+    """The columns as numbers. An error names the column, never the value: it may be shown outside the hospital."""
+    for column in columns:
+        try:
+            frame[column].to_numpy(dtype=dtype)
+        except (ValueError, TypeError):
+            raise ValueError(f"column '{column}' contains text where a number is expected") from None
+    return frame[list(columns)].to_numpy(dtype=dtype)
 
 
 def load_local_dataset(
@@ -114,24 +130,24 @@ def load_local_dataset(
         frame = pd.read_csv(path)
         missing = [c for c in names + [label] if c not in frame.columns]
         if missing:
-            raise ValueError(f"{path} is missing columns: {missing}")
+            raise ValueError(f"{path.name} is missing columns: {missing}")
         if frame[label].isna().any():
-            raise ValueError(f"{path} contains missing values in '{label}'; drop those rows during preparation")
+            raise ValueError(f"{path.name} contains missing values in '{label}'; drop those rows during preparation")
         if not allow_missing_features and frame[names].isna().any().any():
-            raise ValueError(f"{path} contains missing values; impute or drop them during preparation")
-        X = frame[names].to_numpy(dtype=np.float32)
-        y = frame[label].to_numpy(dtype=np.int64)
+            raise ValueError(f"{path.name} contains missing values; impute or drop them during preparation")
+        X = _numbers(frame, names, np.float32)
+        y = _numbers(frame, [label], np.int64)[:, 0]
         return ArrayDataset(X, y, modality, split, source, list(names), description)
 
     with np.load(path, allow_pickle=False) as archive:
         key = "signals" if modality == "ecg" else "images"
         if key not in archive.files or "labels" not in archive.files:
-            raise ValueError(f"{path} must contain arrays '{key}' and 'labels'")
+            raise ValueError(f"{path.name} must contain arrays '{key}' and 'labels'")
         X = np.array(archive[key])
         y = np.array(archive["labels"], dtype=np.int64)
         rr = np.array(archive["rr"], dtype=np.float32) if modality == "ecg" and "rr" in archive.files else None
     if len(X) != len(y):
-        raise ValueError(f"{path}: {len(X)} inputs but {len(y)} labels")
+        raise ValueError(f"{path.name}: {len(X)} inputs but {len(y)} labels")
     if modality == "ecg" and X.ndim == 2 and X.shape[1] == ECG_BEAT_LENGTH:
         # The model reads each beat followed by its RR inputs. Sources without RR (the Kaggle export) get a
         # regular rhythm (1.0), which the model can still use but with less information.
