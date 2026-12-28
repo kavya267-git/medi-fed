@@ -1,6 +1,7 @@
 # Builds the MediFed Hospital Agent for Windows when a tag "agent-v*" is pushed, and attaches
-# MediFed-Hospital-Agent-Windows.zip to a GitHub Release for that tag. A tag with a suffix
-# (agent-v1.1.0-rc1) makes a pre-release, for testing before the dashboard links to it.
+# MediFed-Hospital-Agent-Windows.zip to a GitHub Release for that tag. A tag with "-rc"
+# (agent-v1.1.0-rc1) makes a pre-release, for testing before the dashboard links to it. Only "-rc" counts:
+# every tag starts with "agent-", so checking for any "-" made every release a pre-release.
 # The API address pre-filled in the agent is DEFAULT_SERVER in hospital_agent/medifed_agent/defaults.py.
 # The repository variable MEDIFED_API_URL (Settings > Secrets and variables > Actions > Variables), if set,
 # overrides it. It is an address, not a secret.
@@ -38,10 +39,13 @@ jobs:
       - name: Smoke test the headless program
         run: |
           & "hospital_agent/dist/MediFed-Hospital-Agent/medifed-agent.exe" --help
+          # Builds every model: catches a build that left out a compiled part (--help alone does not).
+          & "hospital_agent/dist/MediFed-Hospital-Agent/medifed-agent.exe" --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Attach to the release
         uses: softprops/action-gh-release@v2
         with:
           files: hospital_agent/dist/MediFed-Hospital-Agent-Windows.zip
           fail_on_unmatched_files: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(github.ref_name, '-rc') }}

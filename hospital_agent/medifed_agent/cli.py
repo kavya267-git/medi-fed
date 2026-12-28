@@ -23,7 +23,26 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--hospital-id", help="Only for the built-in demo hospitals hospital_a-d")
     parser.add_argument("--no-take-part", action="store_true", help="Connect but decline every round")
     parser.add_argument("--check-only", action="store_true", help="Run the local data check and exit")
+    parser.add_argument("--self-test", action="store_true", help="Build every model this agent uses and exit")
     return parser
+
+
+def self_test() -> int:
+    """Build every model the agent trains and predicts with. Run on each release build: a build that left out a
+    compiled part (torchvision's operators, for one) passes --help but fails here, before it reaches a hospital."""
+    from ml.common.types import MODALITIES
+    from ml.registry import get_adapter
+
+    failed = 0
+    for modality in MODALITIES:
+        try:
+            adapter = get_adapter(modality, "pytorch")
+            adapter.init_weights(0)
+            print(f"{modality.upper()}: {adapter.architecture} built", flush=True)
+        except Exception as exc:  # report every model, then fail
+            print(f"{modality.upper()}: FAILED ({exc})", file=sys.stderr, flush=True)
+            failed += 1
+    return 1 if failed else 0
 
 
 def run_headless(args) -> int:
@@ -82,6 +101,8 @@ def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
+    if args.self_test:
+        return self_test()
     if args.server or args.token or args.data or args.sample_data or args.check_only:
         if not args.server:
             print("--server is required in headless mode.", file=sys.stderr)
