@@ -96,7 +96,7 @@ git push origin agent-v<version>
 
 The workflow builds on `windows-latest` and attaches `MediFed-Hospital-Agent-Windows.zip` to the release. The
 dashboard's download button links to the newest full release (`/releases/latest/download/...`), so it follows a
-new release without a code change; a tag with a suffix (`agent-v1.6.0-rc1`) makes a pre-release, which it skips. HTTPS certificates are
+new release without a code change; a tag with `-rc` (`agent-v1.6.0-rc1`) makes a pre-release, which it skips. HTTPS certificates are
 verified by the agent and by `setup_hospital.py`; verification is never disabled.
 
 ## 5. Hospitals A-D through the public address
