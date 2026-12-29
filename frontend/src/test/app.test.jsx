@@ -133,7 +133,8 @@ describe('routing and authentication', () => {
       expect(within(panel).getByRole('link', { name: new RegExp(label) })).toBeInTheDocument()
     }
     expect(within(panel).getByRole('link', { name: /Federated Learning/ })).toHaveAttribute('aria-current', 'page')
-    await userEvent.click(screen.getByRole('button', { name: 'Hide side panel' }))
+    // Clicking the open group again hides the panel.
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Training' }))
     await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Training' })).not.toBeInTheDocument())
   })
 

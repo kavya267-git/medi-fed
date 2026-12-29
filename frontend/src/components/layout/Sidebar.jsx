@@ -1,4 +1,3 @@
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
@@ -90,7 +89,8 @@ function ModeNotice() {
 /**
  * The desktop sidebar, in two parts. The rail has one icon per feature group (main features at the top, help and
  * settings at the foot); a group's name appears beside its icon on hover and focus. The side panel lists the chosen
- * group's pages with a line about each and live counts. The panel can be hidden; the choice is kept in this browser.
+ * group's pages with a line about each and live counts. Clicking the open group again hides the panel; the choice is
+ * kept in this browser.
  */
 export function Sidebar() {
   const { user } = useAuth()
@@ -178,15 +178,6 @@ export function Sidebar() {
         <NavLink to="/" aria-label="MediFed home">
           <LogoMark className="h-10 w-10" />
         </NavLink>
-        <button
-          type="button"
-          onClick={() => setPanelOpen((open) => !open)}
-          aria-label={panelOpen ? 'Hide side panel' : 'Show side panel'}
-          aria-expanded={panelOpen}
-          className="mt-4 flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 text-muted transition-colors hover:bg-white/10 hover:text-ink"
-        >
-          {panelOpen ? <PanelLeftClose className="h-4 w-4" aria-hidden="true" /> : <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />}
-        </button>
         <nav aria-label="Main" className="mt-6 flex w-full flex-1 flex-col items-center overflow-y-auto overflow-x-hidden [scrollbar-width:none]" onScroll={hide}>
           <div className="flex flex-col items-center gap-1.5">{groups.filter((g) => !g.bottom).map(railButton)}</div>
           <div className="mt-auto flex flex-col items-center gap-1.5 pt-6">{groups.filter((g) => g.bottom).map(railButton)}</div>
