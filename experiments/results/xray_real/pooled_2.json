@@ -1,0 +1,16 @@
+[
+ {
+  "method": "pooled",
+  "seed": 2,
+  "hospital": 0,
+  "n_train": 1204,
+  "train_accuracy": 0.9875415282392026,
+  "n": 624,
+  "accuracy": 0.8076923076923077,
+  "recall_no_finding": 0.5256410256410257,
+  "recall_finding": 0.9769230769230769,
+  "macro_f1": 0.768038362886138,
+  "predicted_finding_share": 0.7884615384615384,
+  "confusion": "[[123, 111], [9, 381]]"
+ }
+]

@@ -1,0 +1,58 @@
+[
+ {
+  "method": "fedavg",
+  "seed": 2,
+  "hospital": 0,
+  "n_train": 481,
+  "train_accuracy": 0.9833679833679834,
+  "n": 624,
+  "accuracy": 0.7884615384615384,
+  "recall_no_finding": 0.4700854700854701,
+  "recall_finding": 0.9794871794871794,
+  "macro_f1": 0.7388392857142857,
+  "predicted_finding_share": 0.8108974358974359,
+  "confusion": "[[110, 124], [8, 382]]"
+ },
+ {
+  "method": "fedavg",
+  "seed": 2,
+  "hospital": 1,
+  "n_train": 360,
+  "train_accuracy": 0.9805555555555555,
+  "n": 624,
+  "accuracy": 0.782051282051282,
+  "recall_no_finding": 0.44017094017094016,
+  "recall_finding": 0.9871794871794872,
+  "macro_f1": 0.7261144030053057,
+  "predicted_finding_share": 0.8269230769230769,
+  "confusion": "[[103, 131], [5, 385]]"
+ },
+ {
+  "method": "fedavg",
+  "seed": 2,
+  "hospital": 2,
+  "n_train": 243,
+  "train_accuracy": 0.9629629629629629,
+  "n": 624,
+  "accuracy": 0.7788461538461539,
+  "recall_no_finding": 0.42735042735042733,
+  "recall_finding": 0.9897435897435898,
+  "macro_f1": 0.7200338123415047,
+  "predicted_finding_share": 0.8333333333333334,
+  "confusion": "[[100, 134], [4, 386]]"
+ },
+ {
+  "method": "fedavg",
+  "seed": 2,
+  "hospital": 3,
+  "n_train": 120,
+  "train_accuracy": 0.9416666666666667,
+  "n": 624,
+  "accuracy": 0.8253205128205128,
+  "recall_no_finding": 0.6410256410256411,
+  "recall_finding": 0.9358974358974359,
+  "macro_f1": 0.8017898825881318,
+  "predicted_finding_share": 0.719551282051282,
+  "confusion": "[[150, 84], [25, 365]]"
+ }
+]
