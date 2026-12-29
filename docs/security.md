@@ -57,6 +57,9 @@ Limits:
 ## Remaining limits
 
 - Differential privacy is off by default, and the tested setting gives a weak guarantee (ε ≈ 31 at σ = 1.0).
+- Hospital Agent 1.6.1 and earlier took the privacy noise from the round's seed, which the coordinator chooses, so the
+  coordinator could have computed that noise. Fixed in the code on 29 December 2026: the noise now comes from the
+  hospital's own computer. Use a newer agent for rounds with differential privacy.
 - FedAvg weights a hospital by the record count it reports. The coordinator cannot check that count against the data,
   so a dishonest hospital could claim more records and pull the model its way. The Isolation Forest screen only warns;
   an administrator has to act on it (cancel the round or revoke the hospital).

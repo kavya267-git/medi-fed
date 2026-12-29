@@ -262,3 +262,23 @@ def test_the_data_check_counts_wrong_outcomes_without_repeating_them(hospital_di
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     problems = " ".join(check_modality(tmp_path, "ehr")["problems"])
     assert "1 record(s)" in problems and "9812345678" not in problems
+
+
+@pytest.mark.parametrize("mechanism", ["dp-sgd", "update"])
+def test_the_coordinator_cannot_rebuild_the_privacy_noise(hospital_dir, tmp_path, mechanism):
+    """The coordinator picks the round's seed. If the noise came from it, the coordinator could compute the same noise
+    and take it off again, so in a private round two runs with the same seed must send different updates."""
+    dp = {"enabled": True, "clip_norm": 1.0, "noise_multiplier": 1.0, "delta": 1e-5, "mechanism": mechanism,
+          "max_epsilon": 100.0}
+
+    def update(settings, run, reproducible=False):
+        transport = RecordingTransport("ehr", settings)
+        node = HospitalNode("hospital_a", hospital_dir, transport, "numpy-reference")
+        node.privacy_dir = tmp_path / f"{mechanism}-{run}"
+        node.reproducible_noise = reproducible
+        node.train_and_submit("r1", node.join("r1"))
+        return next(c[1] for c in transport.calls if c[0] == "update")
+
+    assert update(dp, "a") != update(dp, "b")
+    assert update(None, "c") == update(None, "d")  # without DP a round can still be repeated exactly
+    assert update(dp, "e", True) == update(dp, "f", True)  # and the experiments can ask for repeatable noise

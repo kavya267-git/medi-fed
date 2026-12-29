@@ -17,6 +17,7 @@ patient-level data.
 
 from __future__ import annotations
 
+import secrets
 import zlib
 from pathlib import Path
 from typing import Optional, Protocol
@@ -103,6 +104,8 @@ class HospitalNode:
         self.secagg_wait_seconds = 900.0
         #: This hospital's own privacy cap. A round's max_epsilon can only lower it; None = use the round's.
         self.max_epsilon: Optional[float] = None
+        #: Only for simulated experiments: take the privacy noise from the round's seed, so that a run can be repeated.
+        self.reproducible_noise = False
         #: Where the privacy accountant of each modality is kept (this hospital's own storage).
         self.privacy_dir = self.data_dir / "privacy"
 
@@ -197,6 +200,11 @@ class HospitalNode:
 
         training = round_info["training"]
         seed = int(training.get("seed", 0)) + zlib.crc32(f"{self.hospital_id}:{round_id}".encode()) % 100_000
+        dp_config = DPConfig.from_dict(round_info.get("differential_privacy"))
+        if dp_config.enabled and not self.reproducible_noise:
+            # The coordinator knows the round's seed. In a private round the batches and the noise come from this
+            # computer's own randomness, so the coordinator cannot compute the noise and take it off again.
+            seed = secrets.randbits(62)
         config = TrainConfig(
             local_epochs=int(training["local_epochs"]),
             batch_size=int(training["batch_size"]),
@@ -207,7 +215,6 @@ class HospitalNode:
             proximal_mu=float(training.get("proximal_mu", 0.0)),
         )
         missingness = MissingnessConfig.from_dict(training.get("missingness"))
-        dp_config = DPConfig.from_dict(round_info.get("differential_privacy"))
         budget = self.check_privacy_budget(round_id, round_info)  # raises when the budget would be exceeded
         output = train_on_local_data(
             self.data_dir, modality, global_weights, config, self.backend, missingness,
