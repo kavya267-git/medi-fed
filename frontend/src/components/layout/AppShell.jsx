@@ -1,14 +1,15 @@
 import { LogOut, Menu, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { AnimatePresence, motion } from 'motion/react'
+import { motion } from 'motion/react'
 import { useAuth } from '../../context/AuthContext'
 import { useSystem } from '../../context/SystemContext'
 import { ROLE_LABELS } from '../../utils/constants'
 import { classNames } from '../../utils/format'
 import { SimulatedTag } from '../ui/Badge'
 import { ThemeToggle } from '../ui/ThemeToggle'
-import { Logo, LogoMark } from './Logo'
+import { Logo } from './Logo'
+import { Sidebar } from './Sidebar'
 import { api } from '../../services/endpoints'
 import { navItemsFor } from './navigation'
 
@@ -91,86 +92,6 @@ function Navigation({ onNavigate, layoutId = 'nav-active' }) {
   )
 }
 
-/**
- * The desktop sidebar: one icon per page. The page's name appears beside the icon on hover and on keyboard focus
- * (and for a moment after a click). The bubble is fixed to the window, so the rail's scrolling cannot clip it.
- */
-function IconRail() {
-  const { user } = useAuth()
-  const pending = usePendingRegistrations(user)
-  const [tip, setTip] = useState(null)
-  const hideTimer = useRef(null)
-
-  const show = (label, element, linger = false) => {
-    clearTimeout(hideTimer.current)
-    const box = element.getBoundingClientRect()
-    setTip({ label, top: box.top + box.height / 2, left: box.right + 12 })
-    if (linger) hideTimer.current = setTimeout(() => setTip(null), 1200)
-  }
-  const hide = () => {
-    clearTimeout(hideTimer.current)
-    setTip(null)
-  }
-  useEffect(() => () => clearTimeout(hideTimer.current), [])
-
-  return (
-    <>
-      <nav aria-label="Main" className="flex flex-col items-center gap-1.5 px-2" onScroll={hide}>
-        {navItemsFor(user).map(({ to, label, icon: Icon, end, badge }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={end}
-            aria-label={label}
-            onMouseEnter={(event) => show(label, event.currentTarget)}
-            onMouseLeave={hide}
-            onFocus={(event) => show(label, event.currentTarget)}
-            onBlur={hide}
-            onClick={(event) => show(label, event.currentTarget, true)}
-            className={({ isActive }) =>
-              classNames(
-                'relative flex h-11 w-11 items-center justify-center rounded-2xl transition-colors',
-                isActive ? 'text-cta-ink' : 'text-muted hover:bg-white/10 hover:text-ink',
-              )
-            }
-          >
-            {({ isActive }) => (
-              <>
-                {isActive ? (
-                  <motion.span
-                    layoutId="rail-active"
-                    className="absolute inset-0 rounded-2xl bg-cta-gradient shadow-lg"
-                    transition={{ type: 'spring', stiffness: 500, damping: 40 }}
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <Icon className="relative h-[18px] w-[18px]" aria-hidden="true" />
-                {badge === 'pendingRegistrations' ? <PendingBadge count={pending} compact /> : null}
-              </>
-            )}
-          </NavLink>
-        ))}
-      </nav>
-      <AnimatePresence>
-        {tip ? (
-          <motion.div
-            key={tip.label}
-            role="tooltip"
-            initial={{ opacity: 0, x: -6 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -4 }}
-            transition={{ duration: 0.15 }}
-            style={{ top: tip.top, left: tip.left }}
-            className="pointer-events-none fixed z-[1300] -translate-y-1/2 whitespace-nowrap rounded-xl border border-white/15 bg-[#0b1a30]/95 px-3 py-1.5 text-sm font-medium text-white shadow-xl backdrop-blur"
-          >
-            {tip.label}
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </>
-  )
-}
-
 function ModeNotice() {
   const { config } = useSystem()
   if (!config?.demo_mode) return null
@@ -201,15 +122,8 @@ export function AppShell() {
         Skip to content
       </a>
 
-      {/* Sidebar (desktop): an icon rail; names appear on hover */}
-      <aside className="sticky top-0 hidden h-screen w-[76px] shrink-0 flex-col items-center border-r border-white/10 bg-canvas/50 backdrop-blur-xl lg:flex">
-        <NavLink to="/" aria-label="MediFed home" className="py-5">
-          <LogoMark className="h-10 w-10" />
-        </NavLink>
-        <div className="w-full flex-1 overflow-y-auto overflow-x-hidden pb-4 [scrollbar-width:none]">
-          <IconRail />
-        </div>
-      </aside>
+      {/* Sidebar (desktop): a rail of feature groups and a side panel with the group's pages */}
+      <Sidebar />
 
       {/* Drawer (mobile) */}
       {menuOpen ? (

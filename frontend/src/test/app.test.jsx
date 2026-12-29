@@ -6,6 +6,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
+import { navGroupsFor, navItemsFor } from '../components/layout/navigation'
 import { ApiError } from '../services/api'
 import { api } from '../services/endpoints'
 import { adminUser, emptyOverview, hospitals, managedUsers, signedUpUser, systemConfig, trainedOverview, viewerUser } from './fixtures'
@@ -109,24 +110,31 @@ describe('routing and authentication', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /Hospitals train shared models together/ })).toBeInTheDocument()
   })
 
-  it('shows every section in the navigation and a not-found page for unknown addresses', async () => {
+  it('shows every feature group in the navigation and a not-found page for unknown addresses', async () => {
     signedInAs(adminUser)
     open('/no-such-page')
     expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Main' })
-    for (const label of [
-      'Dashboard',
-      'Hospitals',
-      'Federated Learning',
-      'Models',
-      'Disease Surveillance',
-      'Forecasting',
-      'Explainability',
-      'Audit Logs',
-      'Settings',
-    ]) {
-      expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument()
+    for (const label of ['Home', 'Training', 'Surveillance', 'Insights', 'How it works', 'Settings']) {
+      expect(within(nav).getByRole('button', { name: label })).toBeInTheDocument()
     }
+    // Every page an administrator may open sits in exactly one group.
+    const grouped = navGroupsFor(adminUser).flatMap((group) => group.items.map((item) => item.to))
+    expect([...grouped].sort()).toEqual(navItemsFor(adminUser).map((item) => item.to).sort())
+  })
+
+  it('opens a group in the side panel, with its pages', async () => {
+    signedInAs(adminUser)
+    open('/no-such-page')
+    await screen.findByText('This page does not exist')
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Training' }))
+    const panel = await screen.findByRole('navigation', { name: 'Training' })
+    for (const label of ['Federated Learning', 'Models', 'Hospitals', 'Hospital requests']) {
+      expect(within(panel).getByRole('link', { name: new RegExp(label) })).toBeInTheDocument()
+    }
+    expect(within(panel).getByRole('link', { name: /Federated Learning/ })).toHaveAttribute('aria-current', 'page')
+    await userEvent.click(screen.getByRole('button', { name: 'Hide side panel' }))
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Training' })).not.toBeInTheDocument())
   })
 
   it('says so, with Retry, when the server cannot be reached at all', async () => {
