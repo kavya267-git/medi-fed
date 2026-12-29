@@ -120,6 +120,9 @@ class Settings(BaseModel):
     node_token_secret: str = ""
     #: Whether visitors may create their own (viewer) account from the sign-in page.
     allow_signup: bool = True
+    #: Of the built-in demo accounts only the administrator and the four hospital operators exist: the others
+    #: cannot sign in and are not listed (their rows stay in the database, so the audit history keeps its names).
+    demo_limited_accounts: bool = False
 
     # Storage ---------------------------------------------------------------
     database_url: str = ""
@@ -240,6 +243,7 @@ def load_settings() -> Settings:
         demo_password=demo_password,
         node_token_secret=node_secret,
         allow_signup=_flag("ALLOW_SIGNUP", True),
+        demo_limited_accounts=_flag("DEMO_LIMITED_ACCOUNTS", False),
         database_url=database_url,
         model_storage_path=_path("MODEL_STORAGE_PATH", REPO_ROOT / "ml" / "checkpoints"),
         hospital_data_root=_path("HOSPITAL_DATA_ROOT", REPO_ROOT / "data" / "hospitals"),

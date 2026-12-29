@@ -65,7 +65,7 @@ DEMO_ISSUER = "fl-healthcare-demo"
 DEMO_TOKEN_TTL_SECONDS = 12 * 3600
 
 DEMO_ACCOUNTS = [
-    {"id": "demo-admin", "email": "admin@fl-healthcare.demo", "display_name": "Demo Administrator", "role": "admin"},
+    {"id": "demo-admin", "email": "admin@fl-healthcare.demo", "display_name": "MEDIFED admin", "role": "admin"},
     {
         "id": "demo-coordinator",
         "email": "coordinator@fl-healthcare.demo",
@@ -112,6 +112,8 @@ DEMO_ACCOUNTS = [
 ]
 _BUILT_IN_BY_EMAIL = {account["email"]: account for account in DEMO_ACCOUNTS}
 _BUILT_IN_IDS = {account["id"] for account in DEMO_ACCOUNTS}
+#: The built-in accounts kept when DEMO_LIMITED_ACCOUNTS is set: the administrator and the hospital operators.
+LIMITED_BUILT_IN_IDS = frozenset({"demo-admin"} | {f"demo-hospital-{letter}" for letter in "abcd"})
 
 
 @dataclass
@@ -223,7 +225,13 @@ class AuthService:
                     "jurisdiction": list(overrides[key]["regions"]),
                 }
             accounts.append(account)
+        if self.settings.demo_limited_accounts:
+            accounts = [a for a in accounts if a["id"] in LIMITED_BUILT_IN_IDS]
         return accounts
+
+    def _switched_off(self, user_id: str) -> bool:
+        """A built-in demo account switched off by DEMO_LIMITED_ACCOUNTS."""
+        return self.settings.demo_limited_accounts and user_id in _BUILT_IN_IDS and user_id not in LIMITED_BUILT_IN_IDS
 
     def seed_demo_users(self) -> None:
         for account in self.built_in_accounts():
@@ -258,6 +266,8 @@ class AuthService:
     def _check_password(self, email: str, password: str) -> Dict[str, str]:
         """Return ``{id, email}`` for a correct email and password, or raise."""
         built_in = _BUILT_IN_BY_EMAIL.get(email)
+        if built_in is not None and self._switched_off(built_in["id"]):
+            raise AuthenticationFailed("Incorrect email or password.")
         if built_in is not None:
             if self.provider.built_in_password_matches(password):
                 return {"id": built_in["id"], "email": built_in["email"]}
@@ -410,7 +420,7 @@ class AuthService:
         """Verify the token and return the user's row, creating it on first sight."""
         identity = self.provider.verify(token)
         user = self.db.fetch_one("SELECT * FROM users WHERE id = :id", {"id": identity.subject})
-        if user is not None and user.get("disabled"):
+        if (user is not None and user.get("disabled")) or self._switched_off(identity.subject):
             # A session issued before the account was disabled (for example, a revoked hospital) ends now.
             raise AuthenticationFailed("This account is not active. Contact the platform's administrator.")
         if user is None:
@@ -467,6 +477,8 @@ class AuthService:
         rows = self.db.fetch_all("SELECT * FROM users ORDER BY created_at, email")
         users = []
         for row in rows:
+            if self._switched_off(row["id"]):
+                continue
             reason = self._role_lock_reason(row)
             users.append(
                 {
