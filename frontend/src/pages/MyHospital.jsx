@@ -241,7 +241,7 @@ export function GlobalOnOurData({ metrics }) {
   const cards = MODALITY_ORDER.map((modality) => {
     const global = latest(metrics.global_model_on_local_data, modality)
     if (!global) return null
-    const local = metrics.local_validation.find((row) => row.round_id === global.round_id)
+    const local = metrics.local_validation.find((row) => row.round_id === global.round_id && row.modality === modality)
     return { modality, global, local }
   }).filter(Boolean)
 

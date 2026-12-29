@@ -4,6 +4,8 @@ import { Button } from '../components/ui/Button'
 import { Card, CardBody, CardHeader } from '../components/ui/Card'
 import { Field, Note, PageHeader, Select, Td, Th, inputClass } from '../components/ui/Misc'
 import { AsyncView, UnavailableState } from '../components/ui/StateViews'
+import { OperationsPlanner } from '../components/planning/OperationsPlanner'
+import { OutbreakScenario } from '../components/planning/OutbreakScenario'
 import { useAuth } from '../context/AuthContext'
 import { useApi } from '../hooks/useApi'
 import { toApiError } from '../services/api'
@@ -333,6 +335,8 @@ function Projection({ plan, onCapacitySaved, isManager }) {
           <AssumptionsCard assumptions={plan.assumptions} editable={false} onSaved={onCapacitySaved} />
         </div>
       </div>
+      {plan.available ? <OperationsPlanner plan={plan} /> : null}
+      {plan.capacity ? <OutbreakScenario capacity={plan.capacity} /> : null}
     </div>
   )
 }
