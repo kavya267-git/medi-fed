@@ -1410,6 +1410,24 @@ for the project owner to decide.
    - Its seed 2 FedAvg run took 15,842 s of wall-clock time, against 962-2,081 s for the other seeds; as in
      item 6, this affects only wall-clock time, which is not reported.
 
+10. **The standard ECG split has one person on both sides.** MIT-BIH has 48 records from 47 people: records 201
+   and 202 came from the same man (PhysioNet, `mitdbdir/intro.htm`). The DS1 / DS2 split of de Chazal et al.,
+   used in 1e and 1f as in the literature, trains on 201 and tests on 202. So 21 of the 22 test records are
+   from people the model never saw, not all 22. Found on 29 December 2026, after the results were reported;
+   nothing was rerun and no reported number changed.
+
+   Record 202 is 2,136 of the 49,679 test beats (4.3%), including 55 of the 1,837 S beats. The worst case is
+   that the model got every one of those beats right only because it had seen this man. Leaving the record out
+   of the test set would then give, for FedAvg in 1f:
+
+   | FedAvg, 1f | Reported | Worst case without record 202 |
+   | --- | --- | --- |
+   | Macro-F1 | 0.477 | 0.467 |
+   | Se S | 0.190 | 0.165 |
+
+   (Computed from the mean recall and mean predicted share of each class over the three seeds.) All methods were
+   tested on the same records. The app's own import (`prepare_mitdb_records`) now keeps 201 and 202 together.
+
 ## Discussion
 
 Every number below is quoted from the tables above (mean ± std over three seeds, final round). Statements

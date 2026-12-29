@@ -219,6 +219,10 @@ def prepare_ecg_heartbeat_csv(
     )
 
 
+#: MIT-BIH has 48 records from 47 people: records 201 and 202 came from the same man (PhysioNet, mitdbdir/intro.htm).
+MITDB_SAME_PERSON = {202: 201}
+
+
 def prepare_mitdb_records(
     records: Dict[int, tuple],
     data_root: Path,
@@ -231,13 +235,14 @@ def prepare_mitdb_records(
     """Partition beats taken from the MIT-BIH Arrhythmia Database records, with their RR intervals.
 
     ``records`` maps a record number to ``(rows [n, 190], labels [n])``: each row is a 187-sample beat followed by
-    pre-RR, post-RR and local RR (``experiments.mitdb.record_beats_with_rr``). Every record is one patient, and all
-    of a patient's beats go to the same hospital and the same split, so held-out patients are truly unseen.
+    pre-RR, post-RR and local RR (``experiments.mitdb.record_beats_with_rr``). Every record is one patient, except
+    201 and 202, which are one. All of a patient's beats go to the same hospital and the same split, so held-out
+    patients are truly unseen.
     """
     numbers = sorted(records)
     X = np.concatenate([np.asarray(records[r][0], dtype=np.float32) for r in numbers])
     y = np.concatenate([np.asarray(records[r][1], dtype=np.int64) for r in numbers])
-    groups = np.concatenate([np.full(len(records[r][1]), r) for r in numbers])
+    groups = np.concatenate([np.full(len(records[r][1]), MITDB_SAME_PERSON.get(r, r)) for r in numbers])
     if X.shape[1] != ECG_BEAT_LENGTH + 3:
         raise ValueError(f"Expected rows of {ECG_BEAT_LENGTH} samples + 3 RR inputs, got {X.shape[1]} columns")
     return _write_partitions(
@@ -248,7 +253,7 @@ def prepare_mitdb_records(
         groups,
         hospital_ids,
         source,
-        f"MIT-BIH Arrhythmia Database, {len(numbers)} records (one patient each), beats with RR intervals; "
+        f"MIT-BIH Arrhythmia Database, {len(numbers)} records from {len(set(groups.tolist()))} patients, beats with RR intervals; "
         "patients are split between hospitals and between training and held-out data.",
         seed,
         alpha,

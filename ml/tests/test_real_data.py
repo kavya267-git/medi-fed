@@ -166,3 +166,26 @@ def test_simulated_rr_marks_early_beats():
     pre = rr[:, 0]
     assert pre[400:800].mean() < 0.85 < pre[:400].mean()  # supraventricular ectopic beats come early
     assert rr[800:, 1].mean() > rr[:400, 1].mean() + 0.2  # ventricular beats: compensatory pause after
+
+
+def test_mitdb_records_201_and_202_stay_together_because_they_are_one_person(tmp_path):
+    """MIT-BIH has 48 records from 47 people: 201 and 202 came from the same man."""
+    from ml.common.real_data import prepare_mitdb_records
+
+    rng = np.random.default_rng(0)
+    for seed in range(12):
+        # One value per record, so the record a stored beat came from can be read back from its first sample.
+        records = {
+            r: (np.full((20, 190), i / 100, dtype=np.float32), rng.integers(0, 2, 20))
+            for i, r in enumerate((201, 202, *range(100, 118)))
+        }
+        root = tmp_path / str(seed)
+        prepare_mitdb_records(records, root, hospital_ids=["hospital_a", "hospital_b"], seed=seed, alpha=None)
+        places = {201: set(), 202: set()}
+        for hospital in ("hospital_a", "hospital_b"):
+            for split in ("train", "val"):
+                X = load_local_dataset(root / hospital, "ecg", split).X
+                for record, value in ((201, 0.00), (202, 0.01)):
+                    if np.isclose(X[:, 0], value).any():
+                        places[record].add((hospital, split))
+        assert places[201] == places[202] and len(places[201]) == 1, seed

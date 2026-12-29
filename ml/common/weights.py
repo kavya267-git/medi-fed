@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-from typing import Iterable
+from typing import Iterable, Optional
 
 import numpy as np
 
@@ -27,9 +27,12 @@ def weights_to_bytes(weights: Weights) -> bytes:
     return buffer.getvalue()
 
 
-def weights_from_bytes(payload: bytes) -> Weights:
+def weights_from_bytes(payload: bytes, max_bytes: Optional[int] = None) -> Weights:
+    """Read a weights archive. With ``max_bytes``, one that would unpack to more is refused without unpacking it."""
     try:
         with np.load(io.BytesIO(payload), allow_pickle=False) as archive:
+            if max_bytes is not None and sum(entry.file_size for entry in archive.zip.infolist()) > max_bytes:
+                raise ValueError(f"it would unpack to more than the limit of {max_bytes} bytes")
             return {key: np.array(archive[key]) for key in archive.files}
     except Exception as exc:  # zipfile.BadZipFile, ValueError (pickle refused), ...
         raise IncompatibleWeightsError(f"Payload is not a valid weights archive: {exc}") from exc

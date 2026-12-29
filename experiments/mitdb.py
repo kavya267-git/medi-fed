@@ -2,9 +2,10 @@
 
 Records follow the inter-patient convention of de Chazal, O'Dwyer and Reilly
 (2004): the four paced records (102, 104, 107, 217) are excluded and the other
-44 are split into DS1 (training) and DS2 (held-out). Whole records, i.e. whole
-patients, are assigned to hospitals, so no patient appears in two hospitals or
-on both sides of a train / held-out split.
+44 are split into DS1 (training) and DS2 (held-out). Whole records are assigned
+to hospitals, so no record appears in two hospitals or on both sides of a
+train / held-out split. One person does: records 201 (DS1) and 202 (DS2) came
+from the same man, in this standard split too (known issue 10).
 
 Beats are segmented at the database's reference R-peak annotations (no
 detector), as in de Chazal et al., and shaped like the beats of the Kaggle
