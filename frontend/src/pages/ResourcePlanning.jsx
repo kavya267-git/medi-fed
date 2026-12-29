@@ -375,7 +375,7 @@ function AdminPlanning() {
 export default function ResourcePlanning() {
   const { user } = useAuth()
   // A hospital manager, or the operator of a hospital that registered itself, plans for their own hospital only.
-  const ownHospital = user?.role === 'hospital_manager' || (user?.role === 'hospital' && Boolean(user?.self_registered))
+  const ownHospital = user?.role === 'hospital_manager' || (user?.role === 'hospital' && Boolean(user?.self_registered || user?.plans_resources))
   const plan = useApi(() => api.planning(), [], { enabled: ownHospital })
 
   return (

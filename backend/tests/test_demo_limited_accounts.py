@@ -49,3 +49,12 @@ def test_a_session_issued_before_the_switch_ends(settings):
 def test_default_keeps_every_built_in_account(client):
     for email in OTHER_BUILT_IN:
         assert sign_in(client, email).status_code == 200, email
+
+
+def test_built_in_hospital_operators_plan_their_own_hospital_when_limited(limited, client):
+    operator = login(limited, "hospital_a@fl-healthcare.demo")
+    assert limited.get("/api/auth/me", headers=operator).json()["plans_resources"] is True
+    assert limited.get("/api/planning", headers=operator).status_code == 200
+    # Without the setting, built-in operators still leave planning to their hospital managers.
+    default_operator = login(client, "hospital_a@fl-healthcare.demo")
+    assert client.get("/api/planning", headers=default_operator).status_code == 403

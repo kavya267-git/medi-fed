@@ -1,4 +1,4 @@
-import { Check, Circle, Loader2, X } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, Check, Circle, Download, Loader2, Lock, X } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, ModalityTag, ParticipantStatusBadge, RoundStatusBadge, SimulatedTag } from '../components/ui/Badge'
 import { Card, CardBody, CardHeader } from '../components/ui/Card'
@@ -9,7 +9,7 @@ import { useApi } from '../hooks/useApi'
 import { usePolling } from '../hooks/usePolling'
 import { toApiError } from '../services/api'
 import { api } from '../services/endpoints'
-import { F1_KIND, MODALITIES, availabilityLabel, canChangeParticipation } from '../utils/constants'
+import { AGENT_DOWNLOAD_URL, F1_KIND, MODALITIES, MODALITY_ORDER, availabilityLabel, canChangeParticipation } from '../utils/constants'
 import { DASH, classNames, formatBytes, formatDateTime, formatNumber, formatPercent, secondsAgo } from '../utils/format'
 import { ConnectHospital } from '../components/hospital/ConnectHospital'
 import { DataSummary, LocalMetrics } from './HospitalDetail'
@@ -226,6 +226,88 @@ function ParticipationSwitch({ hospital, onChanged }) {
   )
 }
 
+
+/**
+ * The newest global model of each kind, scored on THIS hospital's own held-out patients, next to the model this
+ * hospital trained alone in the same round. The node computes these scores on the hospital's computer; the server
+ * only ever received the numbers.
+ */
+export function GlobalOnOurData({ metrics }) {
+  const latest = (rows, modality) =>
+    rows
+      .filter((row) => row.modality === modality && (row.split === 'val' || row.split == null))
+      .sort((a, b) => (a.round_number ?? 0) - (b.round_number ?? 0))
+      .at(-1)
+  const cards = MODALITY_ORDER.map((modality) => {
+    const global = latest(metrics.global_model_on_local_data, modality)
+    if (!global) return null
+    const local = metrics.local_validation.find((row) => row.round_id === global.round_id)
+    return { modality, global, local }
+  }).filter(Boolean)
+
+  if (!cards.length) {
+    return (
+      <EmptyState
+        title="No global model scored here yet"
+        description="After this hospital takes part in a round, its node scores the new global model on the hospital's own held-out patients and the result appears here."
+      />
+    )
+  }
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {cards.map(({ modality, global, local }) => {
+          const g = global.metrics?.f1
+          const l = local?.metrics?.f1
+          const gain = g != null && l != null ? g - l : null
+          return (
+            <div key={modality} className="rounded-[20px] border border-line bg-surface p-4 shadow-card">
+              <div className="flex items-center justify-between gap-2">
+                <ModalityTag modality={modality} />
+                <span className="text-xs text-muted">
+                  v{global.model_version} · round {global.round_number}
+                </span>
+              </div>
+              <p className="mt-3 text-xs text-muted">Global model on your patients</p>
+              <p className="font-display text-3xl font-bold text-ink">{g == null ? DASH : formatPercent(g)}</p>
+              <p className="text-xs text-muted">
+                F1 ({F1_KIND[modality]?.short}) · accuracy {formatPercent(global.metrics?.accuracy)} · {formatNumber(global.num_samples ?? global.metrics?.num_samples)} patients
+              </p>
+              <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-sm">
+                <span className="text-muted">Your model alone: {l == null ? DASH : formatPercent(l)}</span>
+                {gain != null ? (
+                  <span className={classNames('inline-flex items-center gap-0.5 font-semibold', gain >= 0 ? 'text-ok' : 'text-alert')}>
+                    {gain >= 0 ? <ArrowUpRight className="h-4 w-4" aria-hidden="true" /> : <ArrowDownRight className="h-4 w-4" aria-hidden="true" />}
+                    {gain >= 0 ? '+' : ''}
+                    {(gain * 100).toFixed(1)} pts
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="flex flex-col gap-3 rounded-[18px] border border-line bg-brand-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="flex items-start gap-2.5 text-sm leading-relaxed text-ink">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" aria-hidden="true" />
+          <span>
+            Scored on this hospital&rsquo;s computer, on its own held-out patients. Only the scores reached the server. To run the
+            global model on <strong>new</strong> patients, use <strong>Predict</strong> in the MediFed Hospital App: it downloads the model and
+            runs it here, so the new records never leave either.
+          </span>
+        </p>
+        <a
+          href={AGENT_DOWNLOAD_URL}
+          className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-white/20 bg-white/5 px-4 text-sm font-semibold text-ink hover:bg-white/10"
+        >
+          <Download className="h-4 w-4" aria-hidden="true" />
+          Hospital App
+        </a>
+      </div>
+    </div>
+  )
+}
+
 export default function MyHospital() {
   const { user } = useAuth()
   const state = useApi(() => api.myHospital(), [])
@@ -250,6 +332,16 @@ export default function MyHospital() {
           />
           <div className="space-y-6">
             {connection?.registered ? <ConnectHospital connection={connection} onChanged={() => state.reload({ silent: true })} /> : null}
+            <Card>
+              <CardHeader
+                title="The global model on your patients"
+                description="What every hospital's training gave you: the newest shared model, tested on this hospital's own held-out patients, against the model this hospital trained alone."
+              />
+              <CardBody>
+                <GlobalOnOurData metrics={metrics} />
+              </CardBody>
+            </Card>
+
             <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
               <Card>
                 <CardHeader title="Hospital node" description="From the heartbeat the node sends every 10 seconds." />

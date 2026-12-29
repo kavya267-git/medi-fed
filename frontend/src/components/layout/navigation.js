@@ -57,6 +57,7 @@ export function navItemsFor(user) {
   if (user?.role === 'hospital_manager') return [PLANNING, MY_HOSPITAL, ...items]
   if (user?.role === 'admin') return [...items.slice(0, -1), PLANNING, VACCINE_PLANNING, HOSPITAL_REQUESTS, items[items.length - 1]]
   if (user?.role === 'coordinator') return [...items.slice(0, -1), VACCINE_PLANNING, items[items.length - 1]]
-  if (isHospitalOperator(user)) return user?.self_registered ? [MY_HOSPITAL, PLANNING, ...items] : [MY_HOSPITAL, ...items]
+  if (isHospitalOperator(user))
+    return user?.self_registered || user?.plans_resources ? [MY_HOSPITAL, PLANNING, ...items] : [MY_HOSPITAL, ...items]
   return items
 }

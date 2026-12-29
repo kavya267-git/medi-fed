@@ -448,6 +448,8 @@ class AuthService:
             "jurisdiction": user.get("jurisdiction") or None,
             "provider": self.provider.name,
             "self_registered": self._self_registered(user),
+            "plans_resources": self._self_registered(user)
+            or (self.settings.demo_limited_accounts and user["role"] == "hospital" and user["id"] in LIMITED_BUILT_IN_IDS),
         }
 
     def _self_registered(self, user: Dict[str, Any]) -> bool:

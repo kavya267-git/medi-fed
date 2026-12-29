@@ -36,6 +36,9 @@ class User(BaseModel):
     provider: str
     #: A hospital operator whose hospital registered through the public form and is approved (not revoked).
     self_registered: bool = False
+    #: May plan beds and supplies for their own hospital: a self-registered operator, or (DEMO_LIMITED_ACCOUNTS)
+    #: a built-in hospital operator, whose hospital-manager account is switched off.
+    plans_resources: bool = False
 
 
 class LoginResponse(BaseModel):

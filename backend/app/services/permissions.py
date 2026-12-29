@@ -95,7 +95,9 @@ def require_permission(user: Dict[str, Any], permission: str) -> None:
     if user.get("role") not in roles:
         label = ROLE_LABELS.get(user.get("role"), user.get("role"))
         raise PermissionDenied(f"Your role ({label}) does not have access to this.")
-    if (permission, user.get("role")) in SELF_REGISTERED_ONLY and not user.get("self_registered"):
+    if (permission, user.get("role")) in SELF_REGISTERED_ONLY and not (
+        user.get("self_registered") or user.get("plans_resources")
+    ):
         raise PermissionDenied("Resource planning is for hospitals that registered through MediFed, and their managers.")
 
 
