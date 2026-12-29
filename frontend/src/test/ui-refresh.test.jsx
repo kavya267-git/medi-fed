@@ -50,13 +50,15 @@ describe('illustrations', () => {
     expect(WORLD_IMAGE.alt).toBe('')
   })
 
-  it('shows the network illustration with its alt text on the sign-in page', async () => {
-    open('/login')
-    await screen.findByRole('heading', { name: 'Sign in' })
-    // One copy for wide screens, one cropped banner for small screens; CSS shows one of them.
-    const images = screen.getAllByRole('img', { name: NETWORK_IMAGE.alt })
-    expect(images).toHaveLength(2)
-    expect(screen.getByText(/does not, on its own, guarantee privacy/)).toBeInTheDocument()
+  it('shows the network illustration with its alt text on the landing page, and sign-in on its own page', async () => {
+    open('/welcome')
+    await screen.findByRole('heading', { level: 1, name: /Hospitals train shared models together/ })
+    // The particle animation falls back to the picture where WebGL is missing; the round section shows it too.
+    expect(screen.getAllByRole('img', { name: NETWORK_IMAGE.alt }).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText(/does not by itself guarantee privacy/)).toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('link', { name: /Sign in/ })[0])
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Back to home/ })).toHaveAttribute('href', '/welcome')
   })
 
   it('uses the world illustration in an empty state only when asked, as a decorative image', () => {
@@ -94,15 +96,16 @@ describe('How it works', () => {
     }
   })
 
-  it('shows the illustration, four steps and what never leaves a hospital', async () => {
+  it('shows the illustration, the steps of a round and what never leaves a hospital', async () => {
     signedInAs(viewerUser)
     open('/how-it-works')
     expect(await screen.findByRole('heading', { level: 1, name: 'How it works' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: NETWORK_IMAGE.alt })).toBeInTheDocument()
 
-    const steps = within(screen.getByRole('list', { name: 'The four steps of a training round' })).getAllByRole('listitem')
-    expect(steps).toHaveLength(4)
-    expect(steps[1]).toHaveTextContent('Only model updates are sent')
+    const steps = within(screen.getByRole('list', { name: 'The steps of a training round' })).getAllByRole('listitem')
+    expect(steps).toHaveLength(7)
+    expect(steps[2]).toHaveTextContent('Only the model’s weights are sent')
+    expect(steps[5]).toHaveTextContent('Each hospital tests it on its own patients')
 
     const box = screen.getByRole('complementary', { name: 'What never leaves a hospital' })
     expect(within(box).getByText('Patient records, names and identifiers')).toBeInTheDocument()

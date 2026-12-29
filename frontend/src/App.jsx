@@ -12,6 +12,7 @@ import HospitalDetail from './pages/HospitalDetail'
 import HowItWorks from './pages/HowItWorks'
 import Hospitals from './pages/Hospitals'
 import Login from './pages/Login'
+import Landing from './pages/Landing'
 import ModelDetail from './pages/ModelDetail'
 import Models from './pages/Models'
 import MyHospital from './pages/MyHospital'
@@ -57,7 +58,11 @@ function RequireAuth({ children }) {
       </div>
     )
   }
-  if (status !== 'signedIn') return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  if (status !== 'signedIn') {
+    // The front page for a first visit; sign-in for a link deeper into the app (and back there afterwards).
+    if (location.pathname === '/') return <Navigate to="/welcome" replace />
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  }
   return children
 }
 
@@ -71,6 +76,7 @@ function Home() {
 export function AppRoutes() {
   return (
     <Routes>
+      <Route path="/welcome" element={<Landing />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<RegisterHospital />} />
       <Route

@@ -97,7 +97,8 @@ describe('routing and authentication', () => {
     sessionStorage.setItem('fl-healthcare.demo-token', 'expired')
     api.me.mockRejectedValue(new ApiError('unauthorized', 'Your session has expired. Sign in again.', 401))
     open('/')
-    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    // Signed out at the front door: the landing page, with its way to sign in.
+    expect(await screen.findByRole('heading', { level: 1, name: /Hospitals train shared models together/ })).toBeInTheDocument()
     expect(sessionStorage.getItem('fl-healthcare.demo-token')).toBeNull()
   })
 
@@ -105,7 +106,7 @@ describe('routing and authentication', () => {
     signedInAs(adminUser)
     open('/')
     await userEvent.click(await screen.findByRole('button', { name: /Sign out/ }))
-    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: /Hospitals train shared models together/ })).toBeInTheDocument()
   })
 
   it('shows every section in the navigation and a not-found page for unknown addresses', async () => {
@@ -133,7 +134,7 @@ describe('routing and authentication', () => {
     open('/')
     expect(await screen.findByText('Server unavailable')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: /Hospitals train shared models together/ })).toBeInTheDocument()
   })
 })
 

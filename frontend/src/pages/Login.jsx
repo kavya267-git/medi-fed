@@ -1,10 +1,8 @@
-import { ChevronDown, CircleAlert, CircleCheck } from 'lucide-react'
+import { ArrowLeft, ChevronDown, CircleAlert, CircleCheck } from 'lucide-react'
 import { useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import { NETWORK_IMAGE } from '../assets/illustrations'
 import { Logo } from '../components/layout/Logo'
-import { AnimatePresence, motion } from 'motion/react'
-import { ParticleLayer } from '../components/particles/ParticleLayer'
+import { motion } from 'motion/react'
 import { Button } from '../components/ui/Button'
 import { Field, inputClass } from '../components/ui/Misc'
 import { LoadingState } from '../components/ui/StateViews'
@@ -46,15 +44,6 @@ function DemoAccountList({ accounts, onUse }) {
   )
 }
 
-/** What each particle form stands for, shown under the animation as it changes. */
-const STAGES = [
-  'Each hospital trains on its own records',
-  'Their updates are averaged at the coordinator',
-  'One global AI model learns from all of them',
-  'It grows stronger with every round',
-  'The new model goes back to every hospital',
-]
-
 const COPY = {
   signin: { title: 'Sign in', submit: 'Sign in' },
   signup: { title: 'Create your account', submit: 'Create account' },
@@ -66,7 +55,6 @@ export default function Login() {
   const { config } = useSystem()
   const location = useLocation()
   const [mode, setMode] = useState('signin') // 'signin' | 'signup' | 'reset'
-  const [stage, setStage] = useState(0)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -150,77 +138,31 @@ export default function Login() {
   const linkClass = 'font-medium text-brand-700 hover:underline'
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
-      {/* What the platform is, for someone seeing it for the first time. */}
-      {/* Stays one screen tall while the form column scrolls, so the privacy note is always in view. */}
-      <section className="theme-dark relative sticky top-0 hidden h-screen flex-col overflow-hidden lg:flex">
-        <div className="relative z-10 px-12 pt-10">
-          <Logo />
-          <motion.div
-            className="mt-12 max-w-xl"
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <h1 className="font-display text-[2.35rem] font-bold uppercase leading-[1.08] tracking-[-0.01em] text-white">
-              Hospitals train shared models together.
-              <span className="text-sand-gradient block">Patient records stay where they are.</span>
-            </h1>
-            <p className="mt-5 max-w-md text-[15px] leading-relaxed text-muted">
-              Each hospital trains on its own EHR, ECG, X-ray and diabetes data. Only model updates travel to the coordinator, which
-              averages them into a shared model and sends it back.
-            </p>
-          </motion.div>
+    <div className="theme-dark relative flex min-h-screen flex-col overflow-hidden">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div className="absolute -left-32 -top-32 h-[480px] w-[480px] rounded-full bg-brand-500/20 blur-[120px]" />
+        <div className="absolute -bottom-40 -right-24 h-[460px] w-[460px] rounded-full bg-sand/10 blur-[120px]" />
+      </div>
+      <header className="relative z-10 flex items-center justify-between px-6 py-6 lg:px-10">
+        <Link to="/welcome" aria-label="MediFed home">
+          <Logo light />
+        </Link>
+        <div className="flex items-center gap-3">
+          <Link to="/welcome" className="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-white">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back to home
+          </Link>
+          <ThemeToggle />
         </div>
-        <div className="relative min-h-0 flex-1">
-          <ParticleLayer
-            className="absolute inset-0"
-            onStage={setStage}
-            fallback={
-              <div className="flex h-full items-center justify-center px-12">
-                <img src={NETWORK_IMAGE.src} alt={NETWORK_IMAGE.alt} className="w-full max-w-xl rounded-[24px] border border-white/15" />
-              </div>
-            }
-          />
-          <div className="pointer-events-none absolute inset-x-12 bottom-2 flex items-center gap-3">
-            <span className="font-display text-xs font-semibold text-sand">0{stage + 1}</span>
-            <AnimatePresence mode="wait">
-              <motion.p
-                key={stage}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.4 }}
-                className="text-sm text-muted"
-              >
-                {STAGES[stage]}
-              </motion.p>
-            </AnimatePresence>
-          </div>
-        </div>
-        <div className="relative z-10 px-12 pb-10 pt-6">
-          <p className="max-w-lg text-xs leading-relaxed text-faint">
-            Federated learning reduces the need to centralise raw patient data. It does not, on its own, guarantee privacy. This is a
-            research prototype and not a medical device.
-          </p>
-        </div>
-      </section>
+      </header>
 
-      <section className="relative flex items-center justify-center px-5 py-10">
-        <ThemeToggle className="absolute right-5 top-5" />
-        <div className="glass w-full max-w-md rounded-[28px] px-7 py-8 shadow-[0_40px_80px_-40px_rgb(3_10_24/0.9)]">
-          <div className="mb-6 lg:hidden">
-            <Logo />
-            <img
-              src={NETWORK_IMAGE.src}
-              alt={NETWORK_IMAGE.alt}
-              className="mt-5 h-36 w-full rounded-2xl object-cover object-center"
-            />
-            <p className="mt-3 text-xs leading-relaxed text-muted">
-              Patient records stay at each hospital; only model updates are shared. A research prototype, not a medical device.
-            </p>
-          </div>
-
+      <section className="relative z-10 flex flex-1 items-center justify-center px-5 pb-12 pt-2">
+        <motion.div
+          initial={{ y: 24 }}
+          animate={{ y: 0 }}
+          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+          className="glass w-full max-w-md rounded-[28px] px-7 py-8 shadow-[0_40px_80px_-40px_rgb(3_10_24/0.9)]"
+        >
           {status === 'loading' ? (
             <LoadingState label="Checking your session" />
           ) : status === 'misconfigured' ? (
@@ -385,8 +327,11 @@ export default function Login() {
               ) : null}
             </>
           )}
-        </div>
+        </motion.div>
       </section>
+      <p className="relative z-10 px-6 pb-6 text-center text-xs text-faint">
+        Patient records stay at each hospital; only model updates are shared. A research prototype, not a medical device.
+      </p>
     </div>
   )
 }

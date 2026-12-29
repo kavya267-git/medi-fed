@@ -23,7 +23,7 @@ export function Logo({ light = false }) {
       <LogoMark />
       <div className="leading-tight">
         <p className={`text-[15px] font-semibold ${light ? 'text-white' : 'text-ink'}`}>MediFed</p>
-        <p className={`text-[11px] ${light ? 'text-brand-200' : 'text-muted'}`}>Collaborative healthcare intelligence</p>
+        <p className={`text-[11px] ${light ? 'text-white/60' : 'text-muted'}`}>Collaborative healthcare intelligence</p>
       </div>
     </div>
   )
