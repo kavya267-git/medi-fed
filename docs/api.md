@@ -147,6 +147,8 @@ Participant statuses: `INVITED`, `JOINED`, `TRAINING`, `UPDATE_SUBMITTED`, `UPDA
 | GET | `/api/federated/node/rounds?hospital_id=` | Open rounds this hospital is invited to and has not joined |
 | GET | `/api/federated/node/whoami` | The registered hospital this token belongs to (id, name, declared modalities, region). 403 for an unknown or revoked token |
 | GET | `/api/federated/node/profile?hospital_id=` | The hospital's name and declared modalities |
+| GET | `/api/federated/node/global-models?hospital_id=` | The latest trained global model of each kind of data this hospital registered (version, round, architecture, checksum) |
+| GET | `/api/federated/node/global-models/{modality}?hospital_id=&version=` | Its weights (.npz), for use at the hospital. 403 for a kind of data the hospital did not register |
 | POST | `/api/federated/node/data-check` | `{hospital_id, modalities: {<modality>: {passed, train_records, val_records, label_counts, problems}}}`: the node's LOCAL data check. Only these fields are kept, and only for declared modalities. A registered hospital is invited only to modalities it declared and whose check passed |
 | POST | `/api/federated/rounds/{id}/participate` | `{hospital_id, data_summary}` - join; returns the training configuration. `data_summary` is reduced to counts and source names |
 | POST | `/api/federated/rounds/{id}/secagg-key` | `{hospital_id, public_key}` - secure-aggregation rounds only: the participant's X25519 public key for this round (the private key never leaves the hospital) |

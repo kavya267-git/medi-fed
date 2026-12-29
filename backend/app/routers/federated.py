@@ -178,6 +178,28 @@ def node_pending_rounds(request: Request, hospital_id: str = Query(...), ctx: Ap
     }
 
 
+@router.get("/node/global-models")
+def node_global_models(request: Request, hospital_id: str = Query(...), ctx: AppContext = Depends(get_ctx)):
+    """The latest trained global model of each kind of data this hospital registered, so that it can use them even
+    if it missed the round. The weights are at ``/node/global-models/{modality}``."""
+    verify_node(request, ctx, hospital_id)
+    return {"hospital_id": hospital_id, "models": ctx.hospitals.global_models_for(hospital_id, ctx.registry)}
+
+
+@router.get("/node/global-models/{modality}")
+def download_registered_model(
+    modality: str,
+    request: Request,
+    hospital_id: str = Query(...),
+    version: int = Query(..., ge=1),
+    ctx: AppContext = Depends(get_ctx),
+):
+    """The weights of a registered global model (.npz), for use at the hospital."""
+    verify_node(request, ctx, hospital_id)
+    payload = ctx.hospitals.global_model_for(hospital_id, modality, version, ctx.registry)
+    return Response(content=payload, media_type="application/octet-stream")
+
+
 @router.post("/rounds/{round_id}/participate", response_model=NodeRoundInfo)
 def participate(round_id: str, body: ParticipateRequest, request: Request, ctx: AppContext = Depends(get_ctx)):
     verify_node(request, ctx, body.hospital_id)

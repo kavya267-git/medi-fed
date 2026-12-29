@@ -43,3 +43,13 @@ def save_global_model(models_dir: Path, modality: str, payload: bytes, info: Dic
     _write_atomic(folder / f"{LATEST}.npz", payload)
     _write_atomic(folder / f"{LATEST}.json", (json.dumps(meta, indent=2) + "\n").encode("utf-8"))
     return folder / f"{LATEST}.npz"
+
+
+def saved_model_info(models_dir: Path, modality: str) -> Dict[str, Any]:
+    """What is recorded about the saved model, or ``{}`` when there is none that can be used."""
+    folder = Path(models_dir) / modality
+    try:
+        info = json.loads((folder / f"{LATEST}.json").read_text(encoding="utf-8"))
+        return info if (folder / f"{LATEST}.npz").exists() and isinstance(info, dict) else {}
+    except (OSError, ValueError):
+        return {}

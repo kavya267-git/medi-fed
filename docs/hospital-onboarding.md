@@ -77,6 +77,9 @@ model it downloaded to evaluate (the same bytes the coordinator registered) in
 model version, architecture, SHA-256, download time and the F1 measured on this hospital's own held-out records.
 The copy it replaces becomes `global_previous.*`. Hospitals A-D (`setup_hospital.py`) keep theirs in
 `data/nodes/<hospital>/models/`. Nothing extra is sent: the file is the evaluation download, written to disk.
+A hospital that missed the round (offline, newly joined or switched off) gets the model too: from version 1.6.2 the
+agent checks when it connects, and once a minute after that, and downloads a newer model for the kinds of data the
+hospital registered. Its F1 is left empty, because the hospital did not test it in that round.
 
 **What leaves the computer:** model weights, record counts and summary metrics (as for every node), and for the
 data check only pass or fail, counts per label and short problem notes. When the agent connects it reports the
