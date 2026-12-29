@@ -17,10 +17,10 @@ def get_ctx(request: Request) -> AppContext:
 
 
 def client_key(request: Request, ctx: AppContext) -> str:
-    """The client's address, for rate limits. Behind a trusted proxy or tunnel (TRUST_PROXY_HEADERS), the first
-    X-Forwarded-For entry; otherwise the socket peer."""
+    """The client's address, for rate limits. Behind a trusted proxy or tunnel (TRUST_PROXY_HEADERS), the last
+    X-Forwarded-For entry, the one that proxy added (a client can put anything before it); otherwise the socket peer."""
     if ctx.settings.trust_proxy_headers:
-        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
         if forwarded:
             return forwarded[:64]
     return request.client.host if request.client else "unknown"

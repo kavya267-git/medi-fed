@@ -431,6 +431,28 @@ class HospitalService:
         )
         return {"hospital_id": hospital_id, "data_check": clean, "invited_modalities": self.get_raw(hospital_id)["modalities"]}
 
+    def _model_modalities(self, hospital_id: str) -> List[str]:
+        """The kinds of data whose global model a hospital may use: those it registered (built-in: those it holds)."""
+        hospital = self.get_raw(hospital_id)
+        key = "declared_modalities" if hospital["kind"] == REGISTERED else "modalities"
+        return sorted(hospital.get(key) or [])
+
+    def global_models_for(self, hospital_id: str, registry) -> List[Dict[str, Any]]:
+        rows = [registry.latest(modality) for modality in self._model_modalities(hospital_id)]
+        keep = ("modality", "version", "round_id", "architecture", "backend", "architecture_signature",
+                "weights_sha256", "size_bytes")
+        return [{k: row[k] for k in keep} for row in rows if row is not None and row["version"] > 0]
+
+    def global_model_for(self, hospital_id: str, modality: str, version: int, registry) -> bytes:
+        if modality not in self._model_modalities(hospital_id):
+            raise PermissionDenied("This hospital did not register this kind of data.")
+        payload = registry.load_bytes(modality, version)
+        self.audit.record(
+            "MODEL_ACCESSED", hospital_id, hospital_id=hospital_id, model_version=f"{modality} v{version}",
+            details={"purpose": "use at the hospital"},
+        )
+        return payload
+
     def node_profile(self, hospital_id: str) -> Dict[str, Any]:
         """What setup_hospital.py needs to know: the hospital's name and the modalities it declared."""
         hospital = self.get_raw(hospital_id)

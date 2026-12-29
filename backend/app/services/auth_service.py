@@ -202,10 +202,12 @@ class AuthService:
         self.db = db
         self.audit = audit
         self.settings = settings
-        #: Sign-in limits: attempts per client address, and failed attempts per account (same message either way,
-        #: so the limit does not reveal which emails have accounts).
+        #: Sign-in limits: attempts per client address, failed attempts per account from one address (so a stranger's
+        #: guesses do not lock the owner out), and failed attempts per account from everywhere. One address cannot
+        #: reach the last limit alone. The message is always the same, so it does not reveal which emails exist.
         self.login_attempts = RateLimiter(30, 600.0, message="Too many sign-in attempts. Wait a few minutes and try again.")
         self.login_failures = RateLimiter(10, 900.0, message="Too many sign-in attempts. Wait a few minutes and try again.")
+        self.account_failures = RateLimiter(60, 900.0, message="Too many sign-in attempts. Wait a few minutes and try again.")
         if settings.auth_provider == "supabase":
             self.provider = SupabaseAuthProvider(settings.supabase_url, settings.supabase_service_role_key)
         else:
@@ -305,11 +307,13 @@ class AuthService:
             raise PermissionDenied("Demo sign-in is disabled because Supabase authentication is configured.")
         email = email.strip().lower()
         self.login_attempts.check(client)
-        self.login_failures.ensure_open(email)
+        self.login_failures.ensure_open(f"{email}|{client}")
+        self.account_failures.ensure_open(email)
         try:
             account = self._check_password(email, password)
         except AuthenticationFailed:
-            self.login_failures.record(email)
+            self.login_failures.record(f"{email}|{client}")
+            self.account_failures.record(email)
             self.audit.record("USER_LOGIN", email[:120] or "unknown", status="FAILED", details={"provider": "demo"})
             raise
         tokens = self.provider.issue(account["id"], account["email"])

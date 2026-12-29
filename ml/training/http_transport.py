@@ -122,6 +122,24 @@ class HttpTransport:
         self._check(response)
         return response.content
 
+    def latest_models(self, hospital_id: str) -> list:
+        """The latest global model of each kind of data this hospital registered (facts only, no weights)."""
+        response = self.session.get(
+            self._url("/node/global-models"), params={"hospital_id": hospital_id}, headers=self.headers, timeout=self.timeout
+        )
+        self._check(response)
+        return response.json()["models"]
+
+    def download_model(self, hospital_id: str, modality: str, version: int) -> bytes:
+        response = self.session.get(
+            self._url(f"/node/global-models/{modality}"),
+            params={"hospital_id": hospital_id, "version": version},
+            headers=self.headers,
+            timeout=self.timeout,
+        )
+        self._check(response)
+        return response.content
+
     def submit_update(
         self,
         round_id: str,

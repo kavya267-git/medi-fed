@@ -31,6 +31,7 @@ from app.routers import (
     vaccine,
 )
 from app.services.context import bootstrap, build_context
+from app.utils.body_limit import BodySizeLimit
 from app.utils.errors import ServiceError
 
 logger = logging.getLogger("fl.api")
@@ -69,6 +70,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             ctx.close()
 
     app = FastAPI(title="MediFed API", version=settings.app_version, description=DESCRIPTION, lifespan=lifespan)
+    app.add_middleware(BodySizeLimit, max_update_bytes=settings.max_update_bytes)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

@@ -36,6 +36,8 @@ from ml.training.hospital_node import HospitalNode, failure_message
 from ml.training.http_transport import CoordinatorError, HttpTransport
 
 HEARTBEAT_SECONDS = 10.0
+#: How often a connected node checks for a newer global model than the copy it keeps.
+MODEL_SYNC_SECONDS = 60.0
 MODALITY_NAMES = {"ehr": "EHR", "ecg": "ECG", "xray": "X-ray", "diabetes": "Diabetes"}
 DECLINE_REASON = "participation is switched off on this hospital's dashboard"
 
@@ -404,6 +406,42 @@ class NodeRunner:
         shown = f"v{version}" if version is not None else "version not reported"
         self.log(f"Latest {MODALITY_NAMES.get(modality, modality)} model ({shown}) saved to {path}")
 
+    def sync_models(self) -> None:
+        """Keep the latest global models even when this hospital missed the round that made them."""
+        from ml.common.weights import weights_from_bytes, weights_sha256
+        from ml.training.model_store import save_global_model, saved_model_info
+
+        if self.models_dir is None or (self.last_save_thread is not None and self.last_save_thread.is_alive()):
+            return  # not kept here, or the model of a round this hospital took part in is being saved
+        try:
+            latest = self.transport.latest_models(self.hospital_id)
+        except CoordinatorError as exc:
+            if exc.status_code != 404:  # 404: an older coordinator that only hands models out in rounds
+                self.log(f"could not check for newer models: {exc}")
+            return
+        for entry in latest:
+            modality, version = entry["modality"], entry["version"]
+            if saved_model_info(self.models_dir, modality).get("round_id") == entry["round_id"]:
+                continue
+            shown = f"{MODALITY_NAMES.get(modality, modality)} model (v{version})"
+            self.log(f"downloading the latest {shown}, {format_bytes(entry['size_bytes'])}")
+            payload = self.transport.download_model(self.hospital_id, modality, version)
+            if weights_sha256(weights_from_bytes(payload)) != entry["weights_sha256"]:
+                self.log(f"{shown} not kept: the download does not match the coordinator's checksum")
+                continue
+            save_global_model(self.models_dir, modality, payload, {
+                "round_id": entry["round_id"],
+                "architecture": entry["architecture"],
+                "backend": entry["backend"],
+                "architecture_signature": entry["architecture_signature"],
+                "server": self.server,
+                "hospital_id": self.hospital_id,
+                "downloaded_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "local_f1": None,  # only measured in a round
+                "model_version": version,
+            })
+            self.log(f"{shown} saved for Predict; this hospital did not take part in {round_label(entry['round_id'])}")
+
     def _f1_text(self, modality: str) -> str:
         """F1 of the new global model on this hospital's held-out split (as the dashboard defines F1)."""
         from ml.evaluation.metrics import metrics_from_evaluation
@@ -455,9 +493,13 @@ class NodeRunner:
                 return
             self.log("waiting for rounds (Ctrl+C to stop)")
             reachable = True
+            next_sync = 0.0
             while not self._stop.is_set():
                 try:
                     self.poll_once()
+                    if time.monotonic() >= next_sync:
+                        next_sync = time.monotonic() + MODEL_SYNC_SECONDS
+                        self.sync_models()
                     if not reachable:
                         self.log("coordinator reachable again; waiting for rounds")
                         reachable = True

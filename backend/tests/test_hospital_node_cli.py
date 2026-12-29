@@ -231,3 +231,84 @@ def test_without_a_models_folder_nothing_is_saved(server, tmp_path):
     runner.poll_once()
     assert runner.last_save_thread is None and runner.node.last_result_model is None
     assert not list(tmp_path.rglob("global_latest.npz"))
+
+
+# ------------------------------------------------- the global model for a hospital that missed the round
+def _train_one_round(server, tmp_path, hospital_id="hospital_b"):
+    """One completed EHR round with a single hospital. Returns its registered model row."""
+    runner = _runner(server, hospital_id, tmp_path)
+    runner.preflight()
+    server.post(
+        "/api/federated/rounds/start",
+        json={"modality": "ehr", "min_participants": 1, "hospital_ids": [hospital_id]},
+        headers=login(server, "admin@fl-healthcare.demo"),
+    )
+    runner.poll_once()
+    return server.app.state.ctx.registry.latest("ehr")
+
+
+def _keeping_models(server, hospital_id, tmp_path, lines=None):
+    runner = _runner(server, hospital_id, tmp_path, lines=lines if lines is not None else [])
+    runner.models_dir = tmp_path / "nodes" / hospital_id / "models"
+    return runner
+
+
+def test_a_hospital_that_missed_the_round_gets_the_global_model(server, tmp_path):
+    lines = []
+    trained = _train_one_round(server, tmp_path)
+    late = _keeping_models(server, "hospital_c", tmp_path, lines)
+    late.sync_models()
+
+    folder = late.models_dir / "ehr"
+    meta = json.loads((folder / "global_latest.json").read_text(encoding="utf-8"))
+    assert (folder / "global_latest.npz").read_bytes() == server.app.state.ctx.registry.load_bytes("ehr", trained["version"])
+    assert meta["round_id"] == trained["round_id"] and meta["model_version"] == trained["version"]
+    assert meta["local_f1"] is None  # not measured here: this hospital did not test it in the round
+    assert sorted(p.name for p in late.models_dir.iterdir()) == ["ehr"]  # untrained models are not handed out
+    assert "did not take part" in "\n".join(lines)
+
+    late.sync_models()  # already up to date: nothing is downloaded or replaced
+    assert not (folder / "global_previous.npz").exists()
+
+
+def test_the_global_model_goes_only_to_approved_hospitals_and_their_kinds_of_data(server, tmp_path):
+    version = _train_one_round(server, tmp_path)["version"]
+    hospitals = server.app.state.ctx.hospitals
+    own = {"X-Hospital-Token": hospitals.node_token("hospital_c")}
+    url = f"/api/federated/node/global-models/ehr?hospital_id=hospital_c&version={version}"
+    assert server.get(url, headers=own).status_code == 200
+    assert server.get(url).status_code == 403
+    assert server.get(url, headers={"X-Hospital-Token": hospitals.node_token("hospital_b")}).status_code == 403
+    hospitals.db.update("hospitals", {"modalities": ["ecg"]}, {"id": "hospital_c"})
+    assert server.get(url, headers=own).status_code == 403
+    assert server.get("/api/federated/node/global-models?hospital_id=hospital_c", headers=own).json()["models"] == []
+
+
+def test_a_damaged_download_is_not_kept(server, tmp_path, monkeypatch):
+    from ml.common.weights import weights_from_bytes, weights_to_bytes
+
+    _train_one_round(server, tmp_path)
+    lines = []
+    late = _keeping_models(server, "hospital_c", tmp_path, lines)
+    fetch = late.transport.download_model
+
+    def altered(*args):
+        return weights_to_bytes({k: v + 1 for k, v in weights_from_bytes(fetch(*args)).items()})
+
+    monkeypatch.setattr(late.transport, "download_model", altered)
+    late.sync_models()
+    assert not (late.models_dir / "ehr").exists() and "not kept" in "\n".join(lines)
+
+
+def test_an_older_coordinator_without_the_route_is_left_alone(server, tmp_path, monkeypatch):
+    from ml.training.http_transport import CoordinatorError
+
+    lines = []
+    late = _keeping_models(server, "hospital_c", tmp_path, lines)
+
+    def missing(hospital_id):
+        raise CoordinatorError(404, "Not Found")
+
+    monkeypatch.setattr(late.transport, "latest_models", missing, raising=False)
+    late.sync_models()
+    assert lines == []

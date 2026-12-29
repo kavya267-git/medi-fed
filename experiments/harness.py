@@ -471,6 +471,8 @@ def run_fedavg(config: dict, partition: Partition, seed: int) -> List[dict]:
     signature, label = adapter.signature(), adapter.signature_label
     transport = InMemoryTransport()
     nodes = {h: HospitalNode(h, partition.root / h, transport) for h in partition.hospitals}
+    for node in nodes.values():
+        node.reproducible_noise = True  # simulated hospitals: a run must be repeatable from its config
     dp = DPConfig.from_dict(config["dp"])
     dp_reports: Dict[str, List[dict]] = defaultdict(list)
     rows = []

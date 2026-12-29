@@ -60,7 +60,7 @@ def validate_update(
         raise UpdateRejected("num_samples must be a positive integer.")
 
     try:
-        weights = weights_from_bytes(payload)
+        weights = weights_from_bytes(payload, max_bytes=max_bytes)
     except IncompatibleWeightsError as exc:
         raise UpdateRejected(str(exc)) from exc
 

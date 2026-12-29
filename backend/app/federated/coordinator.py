@@ -761,7 +761,7 @@ class Coordinator:
             reason = "The update was trained on a different model architecture than this round's"
         else:
             try:
-                secagg.check_masked_update(weights_from_bytes(payload), base_weights)
+                secagg.check_masked_update(weights_from_bytes(payload, max_bytes=self.max_update_bytes), base_weights)
             except Exception as exc:  # IncompatibleWeightsError or SecureAggregationError
                 reason = str(exc)
         if reason:
